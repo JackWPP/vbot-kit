@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href=".github/workflows/tests.yml"><img alt="tests" src="https://img.shields.io/badge/tests-694%20passing-2ea44f?style=flat-square"></a>
+  <a href="https://github.com/JackWPP/vbot-kit/actions/workflows/tests.yml"><img alt="tests" src="https://github.com/JackWPP/vbot-kit/actions/workflows/tests.yml/badge.svg"></a>
   <img alt="python" src="https://img.shields.io/badge/python-3.9%2B-3776ab?style=flat-square">
   <img alt="deps" src="https://img.shields.io/badge/dependencies-0%20(stdlib)-lightgrey?style=flat-square">
   <img alt="license" src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square">
