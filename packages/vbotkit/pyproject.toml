@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "vbotkit"
+version = "0.1.0"
+description = "VBOT EDU (foot_quadruped) 二次开发基座：SSH 传输层、设备端 Agent、Python SDK 与 CLI"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "Proprietary" }
+dependencies = []
+
+[project.scripts]
+vbot = "vbotkit.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+vbotkit = ["data/*.json"]

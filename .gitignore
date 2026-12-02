@@ -1,0 +1,28 @@
+# 虚拟环境（用 uv venv 重建，不入库）
+.venv/
+
+# Python 缓存
+__pycache__/
+*.py[cod]
+
+# 上游参考克隆（自带 .git，独立版本管理，不纳入本仓库）
+.reference/
+
+# 实机产物：照片、视频、地图、日志一律不入库（隐私与体积）
+photos/
+*.h265
+*.h264
+*.mp4
+*.jpg
+*.jpeg
+!vbot-quickstart/tests/fixtures/sample.jpeg
+
+# 本地运行产物
+*.png.tmp
+*.jsonl.tmp
+
+# 编辑器 / 系统杂项
+.DS_Store
+.idea/
+.vscode/
+*.swp

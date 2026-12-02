@@ -1,0 +1,28 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  offline-tests:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.9", "3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: vbotkit 离线测试（默认不接触设备）
+        working-directory: packages/vbotkit
+        run: python -m unittest discover -s tests -v
+
+      - name: quickstart 离线测试（假设备）
+        working-directory: vbot-quickstart
+        run: python -m unittest discover -s tests -v

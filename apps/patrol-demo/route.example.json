@@ -1,0 +1,9 @@
+{
+  "name": "factory-a-demo",
+  "map_name": "factory_a",
+  "waypoints": [
+    {"name": "gate", "x": 1.0, "y": 0.0, "yaw": 0.0, "photo": true, "note": "示例坐标，必须按实机建图后实测替换"},
+    {"name": "dock", "x": 4.0, "y": 2.0, "yaw": 1.57, "photo": true},
+    {"name": "storage", "x": 4.0, "y": -1.5, "yaw": 3.14, "dwell_s": 2.0}
+  ]
+}
