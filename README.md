@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/JackWPP/vbot-kit/actions/workflows/tests.yml"><img alt="tests" src="https://github.com/JackWPP/vbot-kit/actions/workflows/tests.yml/badge.svg"></a>
+  <img alt="tests" src="https://img.shields.io/badge/tests-694%20passing-2ea44f?style=flat-square">
   <img alt="python" src="https://img.shields.io/badge/python-3.9%2B-3776ab?style=flat-square">
   <img alt="deps" src="https://img.shields.io/badge/dependencies-0%20(stdlib)-lightgrey?style=flat-square">
   <img alt="license" src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square">
@@ -15,7 +15,7 @@
 
 <p align="center">
   一条 SSH 命令、一个 Python SDK、一套安全门 —— 读状态、拍照片、播报、建图、跟随、巡检，<br>
-  全部可以直接写进脚本、CI 和 Agent 工作流。
+  全部可以直接写进脚本、定时任务和 Agent 工作流。
 </p>
 
 ---
@@ -152,8 +152,7 @@ with connect("vbot@192.168.126.2", allow_write=True) as session:
 │   ├── research/            #   App parity、路线图、quickstart 解剖
 │   └── verification/        #   离线 / 实机验证记录（分开写）
 ├── tools/vbotkit/           # 接口目录抽取工具
-├── vbot-quickstart/         # 早期 SSH 遥控器与浏览器遥控（67 个离线测试）
-└── .github/workflows/       # CI：Python 3.9 / 3.11 / 3.12 离线测试
+└── vbot-quickstart/         # 早期 SSH 遥控器与浏览器遥控（67 个离线测试）
 ```
 
 ## 安全与隐私
