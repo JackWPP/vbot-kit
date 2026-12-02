@@ -58,7 +58,8 @@ App Store 页面与公开评测中整理；"可用接口"只列上游 `release/V
 | App 功能 | 可用接口 | 状态 | 备注 |
 | --- | --- | --- | --- |
 | 领航/探路 | `FollowMode.ROAMING` | 🟠 | quickstart 未验证领航；需实机 |
-| 跟随/户外伴随 | `FollowMode.FOLLOWING` / `ACCOMPANY` | 🟠 | quickstart 已验证 ON/OFF 受理；物理跟随效果未验证 |
+| 跟随/户外伴随 | `FollowMode.FOLLOWING` / `ACCOMPANY` | 🟠 | `FOLLOWING` 已于 2026-12-02 实机走到标签附近；`ACCOMPANY` 未实机。demo 的 live 路径当天没跑 |
+| 跟随遇障绕行 | 仍走 `/function/following`：`NAV_TO_POINT`（local 绕行点）后交回 `FOLLOWING` | 🟠 | 离线仿真。不写速度、不绕过 T0。实机未验证；`NAV_TO_POINT` 2026-12-02 受理后即停 |
 | 主人标签状态 | `/uwb/state`、`/uwb/ranging` | 🟡 | 距离/角度/置信度可直接用 |
 | 5 档速度 | `max_xvel`（跟随请求字段） | 🟡 | 档位→速度映射需实测，不照抄 App |
 | 识别人/打招呼 | `/perception/detections2d`、`/perception/poses` | 🟡 | 无身份、无三维位置 |

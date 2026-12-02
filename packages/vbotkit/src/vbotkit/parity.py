@@ -274,6 +274,16 @@ PARITY: List[Dict[str, str]] = [
         "note": "App 业务层，不在设备接口内",
     },
     {
+        "id": "follow.detour",
+        "app": "跟随遇障绕行（官方跟随之上）",
+        "capability": "follow.set",
+        "status": "partial",
+        "note": (
+            "宿主侧检测卡住并给出 local 绕行点，经 NAV_TO_POINT 交回官方跟随，不写速度、不绕过 T0。"
+            "离线仿真覆盖正前挡住/两侧空。实机未验证；2026-12-02 的 NAV_TO_POINT 受理后即停，不能把仿真当成已经会绕。"
+        ),
+    },
+    {
         "id": "patrol",
         "app": "巡检（本项目自研 demo）",
         "capability": "nav.go_to",
