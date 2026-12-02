@@ -7,7 +7,8 @@ on:
 
 jobs:
   offline-tests:
-    runs-on: ubuntu-latest
+    # ubuntu-22.04 提供 3.9 的预装解释器；ubuntu-latest（26.04）当前只有 3.10+。
+    runs-on: ubuntu-22.04
     strategy:
       fail-fast: false
       matrix:
