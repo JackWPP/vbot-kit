@@ -52,6 +52,18 @@
 同期用户说明：Wi-Fi 关掉时 **App 仍能看画面/操控**——内置 4G 是厂商云通道，不给设备通用互联网出口。
 结论：自建 tailnet/SSH **不能**依赖内置 4G；无 Wi-Fi 场景需独立 4G CPE/热点作为上行。监控脚本位于两端 `/tmp/netmon.log` 与 `/tmp/tailnet_watch.log`（临时文件，未入库）。
 
+### 3.6 第二次 4G 对照（10:14–10:16，Wi-Fi 关闭）
+
+| 时间 | Mac 侧 | 狗侧探测（`/tmp/4g_probe.log`） |
+| --- | --- | --- |
+| 10:13:38 | — | `ping=ok dns=ok baidu=200 proxy=200 ext=3`，`tping=pong` |
+| 10:14:21–10:16:03 | `tailscale ping` 无应答 | `ping=ok dns=ok baidu=200 proxy=200`；外联保留 `152.136.121.153:26101`、`192.200.0.116:443`；`tping=no reply` |
+| 10:16:03 起 | 恢复 `pong` | `tping=pong` |
+
+tailscaled 日志：`control: lite map update error ... read tcp 192.168.127.2:46740->192.200.0.116:443: read: connection reset by peer`（02:17:48 UTC）。
+
+**结论修正**：4G 有通用出网（百度 200、tinyproxy CONNECT 200）；上次"设备无互联网"的判断不成立，失联是 Tailscale 在 Wi-Fi→4G 切换时未及时重连。未测：22 端口放行、长连接保持、流量配额。
+
 ## 4. 未验证 / 待办
 
 - **重启后自启**：未重启设备，`init.sh` 是否被系统调用尚待一次正常重启验证。

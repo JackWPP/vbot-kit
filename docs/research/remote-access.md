@@ -26,14 +26,35 @@
 
 结论：当时设备处于关机/断电状态。按仓库规约未做网段扫描，因此不能排除"换 Wi-Fi 或只用 4G"的情况。
 
-## 1.5 4G 单网实测（2026-12-04，Wi-Fi 关 / 开对照）
+## 1.5 4G 到底能不能用（两次对照实验，2026-12-04）
 
-- 09:52:18 关闭狗的 Wi-Fi 后：Mac 侧 `tailscale ping` 无应答、SSH 超时；狗侧 `/tmp/netmon.log` 显示
-  `ip route` 仍走 `192.168.127.10`、DNS 可解析，但 `curl -4 https://1.1.1.1` 全部失败（`v4=000`）。
-- 09:54:14 重新打开 Wi-Fi 后，tailnet 立即恢复（direct 路径，~9–10 ms），SSH 正常。
-- 同期用户确认：**Wi-Fi 关掉时 App 仍能看画面/操控**。
-- 结论：内置 4G 只承载厂商云通道（App/Avatar），**不会给狗提供通用互联网出口**；Tailscale/SSH 无法借道内置 4G。
-- 因此"户外/无 Wi-Fi 场景的私有 SSH"需要**独立 4G 上行**：随身 4G CPE、手机热点或厂区专网，让狗通过 Wi-Fi 接入它，Tailscale 照常工作。
+**第一次（09:52 关 Wi-Fi）**：tailnet 立即断开、SSH 超时，一度判断"内置 4G 没有通用出网"。
+
+**第二次（10:14–10:16 关 Wi-Fi，狗端每 5 秒探测，日志 `/tmp/4g_probe.log`）**：
+
+| 探测项 | 关闭 Wi-Fi 期间的结果 |
+| --- | --- |
+| `ping 223.5.5.5` | ok |
+| DNS（`getent hosts www.baidu.com`） | ok |
+| `curl https://www.baidu.com` | **200** |
+| 经 tinyproxy（127.0.0.1:8888）CONNECT | **200** |
+| 外联 TCP | 仍在：`152.136.121.153:26101`（腾讯云，疑似厂商云通道）、`192.200.0.116:443`（`controlplane.tailscale.com` 的解析地址） |
+| `tailscale ping` 对端 | 全部 `no reply`；Wi-Fi 恢复后立即 pong |
+
+tailscaled 日志给出了原因：`control: lite map update error ... read tcp 192.168.127.2:46740->192.200.0.116:443: read: connection reset by peer`，随后对大量 DERP 节点做探测，但始终没能重新建立可用路径；Wi-Fi 回来后 ~10 秒恢复。
+
+**修正后的结论**：
+
+- **内置 4G 有通用互联网出口**，不是封闭专网；"App 仍可用"只是因为它同样跑在这条出网上。
+- Wi-Fi ⇄ 4G 切换时，Tailscale 的持久控制连接被 RST、P2P 打洞失败、DERP 恢复慢，造成约 1.5 分钟的 tailnet 中断——这是客户端行为问题，不是网络不可用。
+- 未测：4G 下 22 端口的放行情况与长连接保持性（缺一次窗口）；4G 套餐的流量配额/限速。
+
+## 1.6 借道与增强方案（按优先级）
+
+1. **网络切换看门狗**：`tailscale ping` 连续失败 > 60 s（或 NetworkManager 事件后）重启 tailscaled；设备上已有 `start.sh`，改动很小，可放进自启块。
+2. **自建 DERP**：把中继放在自己的 VPS，切换后恢复更快，也不依赖公共 DERP 质量（与厂商云无关）。
+3. **autossh / frp 反向隧道**：走自己的 VPS，路径确定性高，作为 Tailscale 的兜底；长连接需 keepalive（`ServerAliveInterval=15`）。
+4. **4G CPE / 手机热点**：只在需要多设备共享、或模组策略确实不可控时再考虑，目前看不是必需。
 
 ## 2. 厂商 4G 的真实边界
 
