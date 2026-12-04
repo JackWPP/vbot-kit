@@ -41,10 +41,21 @@
    `sh -n` 通过；`sh /userdata/vbot/init.sh` 模拟启动 → `startup.log` 输出 `Cannot acquire tailscale lock`，进程仍为 1 个（预期行为）。
 7. `vbot doctor`（vbotkit CLI，走 tailnet）：Hello/握手成功（Agent 0.1.0，设备 python 3.10.12、rclpy True，42 个能力注册）；`device.info` 因设备负载较高（load ~16）超过 5s 客户端超时返回 `AGENT_TIMEOUT`，其余输出正常。
 
+## 3.5 4G 单网对照实验（用户关闭/打开狗 Wi-Fi）
+
+| 时间 | 现象 |
+| --- | --- |
+| 09:51:50–09:52:05 | tailnet 正常（direct，`10.14.62.251`），SSH `alive` |
+| 09:52:18 起 | Wi-Fi 关闭：Mac `tailscale ping` no reply、SSH `Operation timed out`；狗侧 `curl -4 https://1.1.1.1` 全部失败、`dns_ok`（模块 DNS 仍答）、`ip route` 不变 |
+| 09:53:54–09:54:14 | Wi-Fi 恢复：SSH `alive`、`pong ... in 9–10 ms`，日志出现 `WATCH_DONE` 前恢复正常 |
+
+同期用户说明：Wi-Fi 关掉时 **App 仍能看画面/操控**——内置 4G 是厂商云通道，不给设备通用互联网出口。
+结论：自建 tailnet/SSH **不能**依赖内置 4G；无 Wi-Fi 场景需独立 4G CPE/热点作为上行。监控脚本位于两端 `/tmp/netmon.log` 与 `/tmp/tailnet_watch.log`（临时文件，未入库）。
+
 ## 4. 未验证 / 待办
 
 - **重启后自启**：未重启设备，`init.sh` 是否被系统调用尚待一次正常重启验证。
-- **4G 单网测试**：关闭店内 Wi-Fi（或带到户外）后 tailnet 是否仍在线、DERP 是否可用，待现场授权。
+- **独立 4G 上行**：用随身 4G CPE 或手机热点给狗提供 Wi-Fi 后的 tailnet 表现（未测）。
 - `device.info` 在设备重负载下的 5s 超时：考虑放宽该能力的默认超时，或在文档中提示。
 - Mac 与设备间当前走 DERP；若现场 NAT 允许，后续可观察是否升级为 direct。
 

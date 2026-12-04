@@ -124,7 +124,9 @@
 - 现状：设备已有 userspace Tailscale 1.104.7（`/userdata/vbot/apps/tailscale/`），重启后不会自启；
   2026-12-04 已手动拉起并写入 `/userdata/vbot/init.sh` 自启标记块，Mac 可直连 `100.102.146.74`。
 - 工具与步骤：`tools/remote-access/`（probe / 体检 / 安装 / 自启 / autossh 备选）。
-- 待验证：一次正常重启后的自启；关闭店内 Wi-Fi 的 4G 单网测试；DERP 与直连质量。
+- 待验证：一次正常重启后的自启；DERP 与直连质量。
+- 已实测（2026-12-04）：**内置 4G 只承载厂商云通道**，Wi-Fi 关掉时 tailnet/SSH 断开且设备无通用出网；
+  户外场景需独立 4G CPE/热点作为狗的上行（狗通过 Wi-Fi 接入它，Tailscale 照常工作）。
 - 证据：[docs/verification/2026-12-04-remote-access.md](../verification/2026-12-04-remote-access.md)。
 
 ## 2. 户外工厂场景的风险清单
