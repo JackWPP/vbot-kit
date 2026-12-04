@@ -131,8 +131,9 @@
 - 已实测（2026-12-04，三次对照）：店内 Wi-Fi 上 Tailscale 直连、自启与看门狗均打通；**内置 4G 是境内可达、
   境外封锁的白名单卡**——境内站点 200、境外控制面（`controlplane.tailscale.com`）超时，`netcheck` 报
   `UDP: false`/`no addr found`，因此 4G 上 Tailscale 无法工作（重启 tailscaled 无效，看门狗已加"控制面不可达
-  不重启"门）。远程接入选型：境内 VPS 反向隧道（autossh/frp）或自建控制面（Headscale），户外则可给狗配
-  独立 4G CPE/热点；整机重启自启与 4G 22 端口/长连接仍未验证。
+  不重启"门）；VPS 反向隧道（chisel，443/26190）在 Wi-Fi 下已打通并验证；**4G 下 TCP 三入口与 UDP 直连
+  全部黑洞（第五次实测：狗端持续发包、VPS 零到达）**，任何自建隧道都不可用。户外要远程接入只能给狗配
+  **独立 4G CPE / 手机热点（普通 SIM）**，或让 Wi-Fi 覆盖作业区；整机重启自启仍未验证。
 - 证据：[docs/verification/2026-12-04-remote-access.md](../verification/2026-12-04-remote-access.md)。
 
 ## 2. 户外工厂场景的风险清单

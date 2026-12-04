@@ -12,7 +12,7 @@
 | 旧安装 | `/userdata/vbot/apps/tailscale/`（1.104.7）仍在，**并非被删**；只是重启后没启动 |
 | 自启 | 新建 `/userdata/vbot/init.sh`，标记块调用已有 `apps/tailscale/start.sh`；重复执行只保留 1 个实例（flock 生效） |
 | 设备 DNS | 设备上 `pkgs.tailscale.com` 解析失败，安装包需在电脑下载后用 `--from-file` 传入 |
-| 4G | **域名白名单，任意 IP 数据黑洞**：百度 200；`<VPS_IP>` 的 443/80/26190 在 SYN 层"可连"、数据层全部读超时 → Tailscale 与 chisel 在 4G 上均不可用（详见 1.5） |
+| 4G | **服务白名单，任意 IP 的 TCP/UDP 都是数据黑洞**：百度 200；`<VPS_IP>` 的 443/80/26190 在 SYN 层"可连"、数据层全部读超时；UDP 直连同样零到达 → Tailscale、chisel、frp(QUIC) 在 4G 上均不可用（详见 1.5 第四、五次实验） |
 | VPS 中转 | **chisel 反向隧道已落地**：狗 `127.0.0.1:22` → VPS `127.0.0.1:26191`，Mac 经 `ProxyJump` 直连，`vbot doctor/status` 通过（详见 1.7） |
 | 待办 | 一次正常重启验证自启；4G 单网下 chisel 可用性（需现场授权） |
 
@@ -73,7 +73,17 @@ tailscaled 日志给出了原因：`control: lite map update error ... read tcp 
 
 `/dev/tcp` 探测里出现的 `tcp 443: open` / `tcp 26190: open` 是**运营商透明代理造成的假象**：SYN/ACK 能完成、应用数据不流动（VPS 侧只看到 `ESTAB` 却永远等不到 chisel 握手）。设备日志（`logs/client.log`）把三种失败都记为 `i/o timeout`，而不是 connection refused/reset——这也是"黑洞"而非"拒绝"的证据。
 
-**最终结论**：内置 4G 只放行白名单服务（厂商云、百度等），对任意 IP:端口一律"握手可成、数据黑洞"；**Tailscale、chisel 以及任何自建隧道在 4G 上都不可用，重启客户端无效**。户外无 Wi-Fi 场景要远程接入，只有：给狗配**独立 4G CPE / 手机热点（普通 SIM）**，或让 Wi-Fi 覆盖作业区。
+**第五次（19:22–19:27，UDP 直连实测）**：为排除"TCP 被拦、UDP 也许能走"的可能，狗端每 8 秒向 VPS 的 `UDP 26666` 发 `probe-26666` 并等 echo 回包（日志 `/tmp/udp26666.log`），VPS 侧用一个小 UDP echo 服务记录每次收到的源 IP 与时间：
+
+| 观测 | Wi-Fi（19:22:31–19:22:55） | 4G（19:23:04–19:26:49） |
+| --- | --- | --- |
+| 狗端 | `udp26666=ok: b'echo:probe-26666'` | `udp26666=none`（全部超时） |
+| VPS 侧 | 每 8 秒一条，源 `124.126.96.244` | **0 条**（最后一条 19:22:56） |
+| 恢复 | — | 19:29:35 切回 Wi-Fi 后立即恢复 `ok` |
+
+4G 窗口内狗端持续发包、VPS 侧零到达，**UDP 同样被拦**，不存在"换 UDP 绕过"的余地。
+
+**最终结论**：内置 4G 只放行白名单服务（厂商云、百度等），对任意 IP:端口的 **TCP 与 UDP 都是"握手可成、数据黑洞"**；**Tailscale、chisel、frp(QUIC) 以及任何自建隧道在 4G 上都不可用，重启客户端无效**。户外无 Wi-Fi 场景要远程接入，只有：给狗配**独立 4G CPE / 手机热点（普通 SIM）**，或让 Wi-Fi 覆盖作业区。
 
 ## 1.6 落地：看门狗 + 现成 DERP
 
