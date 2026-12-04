@@ -118,6 +118,15 @@
 只有当出现"需要设备自启动长驻、C++ 性能、复杂多数据流、正式交付打包"时才启动；
 必须按工作区 AGENTS.md 第 4 节在配套开发容器里做，不在宿主机或设备上构建。
 
+### P6 远程接入（2026-12-04 实机恢复 Tailscale）
+
+- 目标：人不在店里也能通过 4G / 任意网络 SSH 到设备开发。
+- 现状：设备已有 userspace Tailscale 1.104.7（`/userdata/vbot/apps/tailscale/`），重启后不会自启；
+  2026-12-04 已手动拉起并写入 `/userdata/vbot/init.sh` 自启标记块，Mac 可直连 `100.102.146.74`。
+- 工具与步骤：`tools/remote-access/`（probe / 体检 / 安装 / 自启 / autossh 备选）。
+- 待验证：一次正常重启后的自启；关闭店内 Wi-Fi 的 4G 单网测试；DERP 与直连质量。
+- 证据：[docs/verification/2026-12-04-remote-access.md](../verification/2026-12-04-remote-access.md)。
+
 ## 2. 户外工厂场景的风险清单
 
 | 风险 | 影响 | 应对 |

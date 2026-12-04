@@ -177,7 +177,7 @@ with connect("vbot@192.168.126.2", allow_write=True) as session:
 | P3 | 建图 / 定位 | ✅ 实机打通 |
 | P4 | 户外工厂巡检 | 🚧 脚手架就绪，导航链路待解 |
 | P5 | 端侧智能（S100 BPU）与视觉跟踪融合 | 🔬 调研中 |
-| P6 | 远程接入（4G / Tailscale / 反向隧道） | 🔬 脚本就绪，待实机 |
+| P6 | 远程接入（4G / Tailscale / 反向隧道） | ✅ tailnet 直连实机打通，自启已装（重启验证待做） |
 
 详见 [docs/research/roadmap.md](docs/research/roadmap.md)。
 
@@ -188,6 +188,7 @@ with connect("vbot@192.168.126.2", allow_write=True) as session:
 - [App 能力对照](docs/research/app-parity.md) · [quickstart 解剖](docs/research/quickstart-internals.md)
 - [远程接入方案](docs/research/remote-access.md) · [接入工具](tools/remote-access/README.md)
 - [离线验证记录](docs/verification/2026-12-01-offline.md) · [实机验证记录](docs/verification/2026-12-02-live.md)
+- [远程接入验证](docs/verification/2026-12-04-remote-access.md)
 - [quickstart 使用说明](vbot-quickstart/README.md)
 
 ## 参与

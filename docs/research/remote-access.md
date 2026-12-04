@@ -1,18 +1,30 @@
 # 远程接入：4G 物联网 + 跳板机的可行路径
 
-> 状态：方案与脚本已就绪，**尚未实机验证**（2026-12-04，设备关机）。
-> 脚本与操作步骤见 [tools/remote-access](../../tools/remote-access/README.md)。
+> 状态：**2026-12-04 已在实机恢复并验证**——Tailscale 从设备已有安装拉起，tailnet 直连 SSH 打通，开机自启入口已写入（重启验证待做）。
+> 脚本与操作步骤见 [tools/remote-access](../../tools/remote-access/README.md)，完整证据见 [验证记录](../verification/2026-12-04-remote-access.md)。
 
-## 1. 现状（2026-12-04 实测）
+## 0. 2026-12-04 实机结果（最新）
+
+| 项 | 结果 |
+| --- | --- |
+| 节点 | `vbot-bighead 100.102.146.74`，Mac 侧 `tailscale ping` 经 DERP(cn-bj) 52–64 ms |
+| 直连 | Mac `ssh vbot@100.102.146.74` 成功（userspace-networking 支持入站），**不再需要 ProxyJump** |
+| 旧安装 | `/userdata/vbot/apps/tailscale/`（1.104.7）仍在，**并非被删**；只是重启后没启动 |
+| 自启 | 新建 `/userdata/vbot/init.sh`，标记块调用已有 `apps/tailscale/start.sh`；重复执行只保留 1 个实例（flock 生效） |
+| 设备 DNS | 设备上 `pkgs.tailscale.com` 解析失败，安装包需在电脑下载后用 `--from-file` 传入 |
+| 4G | 尚未单网验证（设备当前经店内网络出网） |
+| 待办 | 一次正常重启验证自启；4G 单网测试（需现场授权） |
+
+## 1. 历史现状（2026-12-04 早些时候，设备关机时）
 
 | 检查 | 结果 |
 | --- | --- |
-| Tailscale 节点 `vbot-bighead`（100.102.146.74） | offline，最后在线约 3 天前（12-01） |
-| 店内局域网 192.168.31.73（旧 DHCP 地址） | ping 不通、ARP `INCOMPLETE`、SSH `No route to host` |
+| Tailscale 节点 `vbot-bighead`（100.102.146.74） | 当时 offline，最后在线约 3 天前（12-01） |
+| 店内局域网 192.168.31.73 | 当时 ping 不通、ARP `INCOMPLETE`、SSH `No route to host`（开机后同一地址恢复） |
 | 店内跳板机 `xgx-MS-7B89` | 可用：`xgx@100.106.242.50`、Ubuntu 22.04、192.168.31.197、tailnet 在线、IPv4 出网 200 |
 | 跳板机 IPv6 | 有 CERNET 公网 v6 地址，但 v6 出网实测不通（ping6/curl -6 均失败） |
 
-结论：狗当时处于关机/断电状态，网络侧无任何在线证据。按仓库规约未做网段扫描，因此不能排除"换了 Wi-Fi 或只用 4G"的情况——需要开机后用 App「设置 → 关于」或第 2 节的只读体检确认。
+结论：当时设备处于关机/断电状态。按仓库规约未做网段扫描，因此不能排除"换 Wi-Fi 或只用 4G"的情况。
 
 ## 2. 厂商 4G 的真实边界
 
@@ -36,7 +48,7 @@
 
 ## 4. 执行计划（狗开机后）
 
-1. **确认在线**：跳板机上 `tools/remote-access/probe_jump.sh`（给定 IP/节点名，不扫段）。
+1. **确认在线**：跳板机上 `tools/remote-access/probe_jump.sh`（给定 IP/节点名，不扫段）。若 tailnet 直连已恢复，这一步可跳过，直接 `ssh vbot@100.102.146.74`。
 2. **只读体检**：`dog_net_report.sh` 确认 `wwan0`/模组线索、出网、IPv6、`/userdata/vbot` 可写、`sudo` 可用性、现有 tailscale 状态。
 3. **判断 Tailscale 是否已存在**：
    - 已在 → 直接看 4G 下是否上线（关掉 Wi-Fi 只留 4G 测试，需授权）。

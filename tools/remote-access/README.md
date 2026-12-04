@@ -2,8 +2,15 @@
 
 目标：让机器狗在**任意网络**（店里 Wi-Fi 或自带 4G）下都能从外部安全接入，实现"人不在店里也能开发"。
 
-> 现状（2026-12-04）：脚本已写好并通过本地语法检查，**尚未在实机执行**。
-> 设备当前关机；开机后按本目录 README 的顺序执行。
+> 现状（2026-12-04 上午）：已在实机恢复 Tailscale 并打通 tailnet 直连 SSH，开机自启已写入；重启验证与 4G 单网测试未做。
+> 证据见 [验证记录](../../docs/verification/2026-12-04-remote-access.md)。
+
+## 本机现状（这台设备）
+
+- 已有安装：`/userdata/vbot/apps/tailscale/`（`tailscale_1.104.7_arm64/` + `start.sh` + `tailscaled.state` + `logs/`），**不要重新下载覆盖**；重启后它不会自己启动，用 `start.sh` 拉起。
+- 已创建 `/userdata/vbot/init.sh`：标记块调用上面的 `start.sh`，实现开机自启（删标记块即回滚）。
+- 直连：`ssh vbot@100.102.146.74`（Mac 已在 tailnet 内；走 DERP 时延迟约 50–60 ms）。
+- 设备侧 `pkgs.tailscale.com` DNS 解析失败 → 需要重装/升级时在电脑下载后 `scp` 过去，用 `--from-file` 安装。
 
 ## 脚本
 

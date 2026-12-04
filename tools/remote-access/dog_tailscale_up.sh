@@ -7,6 +7,8 @@
 #
 # 用法：
 #   ./dog_tailscale_up.sh --check                 # 只看环境，不下载不启动
+#   ./dog_tailscale_up.sh --from-file /tmp/tailscale_1.106.3_arm64.tgz
+#                                                 # 狗上 DNS 不通时，从电脑拷来的包安装
 #   ./dog_tailscale_up.sh                         # 安装并启动，打印登录 URL（浏览器确认）
 #   ./dog_tailscale_up.sh --auth-key tskey-...    # 非交互登录（需要预先创建 Auth Key）
 #   ./dog_tailscale_up.sh --status                # 查询当前状态
@@ -25,6 +27,7 @@ LOG="$BASE/tailscaled.log"
 SOCKS_PORT="${TS_SOCKS_PORT:-1055}"
 HOSTNAME_ARG="${TS_HOSTNAME:-vbot-remote}"
 AUTH_KEY="${TS_AUTH_KEY:-}"
+PKG_SRC="${TS_PKG_FILE:-}"
 ACTION="up"
 
 sha_for() { # version -> sha256（只收录已知版本；未知版本必须显式 --sha256）
@@ -41,6 +44,7 @@ while [ $# -gt 0 ]; do
     --status) ACTION="status"; shift ;;
     --stop) ACTION="stop"; shift ;;
     --auth-key) AUTH_KEY="$2"; shift 2 ;;
+    --from-file) PKG_SRC="$2"; shift 2 ;;
     --hostname) HOSTNAME_ARG="$2"; shift 2 ;;
     --dir) BASE="$2"; BIN="$BASE/bin"; STATE="$BASE/tailscaled.state"; SOCK="$BASE/tailscaled.sock"; LOG="$BASE/tailscaled.log"; shift 2 ;;
     --sha256) SHA="$2"; shift 2 ;;
@@ -76,6 +80,12 @@ case "$ACTION" in
     command -v curl >/dev/null 2>&1 && echo "curl: yes" || echo "curl: no"
     command -v wget >/dev/null 2>&1 && echo "wget: yes" || echo "wget: no"
     echo "os: $(. /etc/os-release 2>/dev/null && echo "$PRETTY_NAME" || uname -s)"
+    # 常见的历史安装位置（例如 apps/tailscale/tailscale_1.x.y_arm64）
+    for cand in /userdata/vbot/apps/tailscale; do
+      if [ -d "$cand" ]; then
+        echo "existing: $cand ($(ls -d "$cand"/tailscale_*_arm64 2>/dev/null | head -1 || echo 'no version dir'))"
+      fi
+    done
     exit 0
     ;;
   status)
@@ -101,12 +111,18 @@ mkdir -p "$BIN"
 if [ ! -x "$BIN/tailscaled" ] || [ ! -x "$BIN/tailscale" ]; then
   [ -n "$SHA" ] || SHA="$(sha_for "$VERSION")"
   [ -n "$SHA" ] || { echo "未知版本 $VERSION 且未提供 --sha256" >&2; exit 3; }
-  URL="https://pkgs.tailscale.com/stable/tailscale_${VERSION}_${TSARCH}.tgz"
-  echo "下载 $URL"
-  if command -v curl >/dev/null 2>&1; then
-    curl -fL --max-time 600 -o "$BASE/pkg.tgz" "$URL"
+  if [ -n "$PKG_SRC" ]; then
+    [ -r "$PKG_SRC" ] || { echo "找不到安装包: $PKG_SRC" >&2; exit 3; }
+    echo "从本地安装包复制: $PKG_SRC"
+    cp "$PKG_SRC" "$BASE/pkg.tgz"
   else
-    wget -q -O "$BASE/pkg.tgz" "$URL"
+    URL="https://pkgs.tailscale.com/stable/tailscale_${VERSION}_${TSARCH}.tgz"
+    echo "下载 $URL（若狗上 DNS 解析失败，改用 --from-file）"
+    if command -v curl >/dev/null 2>&1; then
+      curl -fL --max-time 600 -o "$BASE/pkg.tgz" "$URL"
+    else
+      wget -q -O "$BASE/pkg.tgz" "$URL"
+    fi
   fi
   echo "$SHA  $BASE/pkg.tgz" | sha256sum -c - >/dev/null || {
     echo "校验和失败，已中止（可能下载被截断或被篡改）" >&2

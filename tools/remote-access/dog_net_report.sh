@@ -57,8 +57,27 @@ done
 ls -la /userdata/vbot 2>/dev/null | head -8 || true
 
 section "existing overlay / tunnel"
-command -v tailscale >/dev/null 2>&1 && tailscale status 2>&1 | head -5 || echo "tailscale: not installed"
+if command -v tailscale >/dev/null 2>&1; then
+  tailscale status 2>&1 | head -5
+else
+  found=0
+  for d in /userdata/vbot/apps/tailscale /userdata/vbot/tailscale; do
+    [ -d "$d" ] || continue
+    bin="$(ls -d "$d"/tailscale_*_arm64/tailscale "$d"/bin/tailscale 2>/dev/null | head -1)"
+    [ -n "$bin" ] || continue
+    found=1
+    echo "tailscale: 安装于 $bin（不在 PATH）"
+    sock="$(ls "$d"/run/tailscaled.sock "$d"/tailscaled.sock 2>/dev/null | head -1)"
+    if [ -n "$sock" ] && [ -S "$sock" ]; then
+      "$bin" --socket="$sock" status 2>&1 | head -5
+    else
+      echo "  tailscaled: 未运行（找不到 socket）"
+    fi
+  done
+  [ "$found" = "1" ] || echo "tailscale: not installed"
+fi
 command -v autossh >/dev/null 2>&1 && echo "autossh: present" || echo "autossh: absent"
+pgrep -a -u "$(id -un)" -f tailscaled 2>/dev/null | head -3 || true
 ip -br addr 2>/dev/null | grep -iE "tailscale|wg|tun|zt" || echo "overlay iface: none"
 
 section "privilege"

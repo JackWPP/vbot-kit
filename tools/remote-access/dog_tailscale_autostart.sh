@@ -16,8 +16,8 @@ set -euo pipefail
 BASE="${TS_DIR:-/userdata/vbot/tailscale}"
 APP_DIR="/userdata/vbot/apps/tailscale"
 INIT="/userdata/vbot/init.sh"
-BEGIN_MARK="# BEGIN vbotkit-tailscale autostart"
-END_MARK="# END vbotkit-tailscale autostart"
+BEGIN_MARK="# BEGIN vbot-tailscale autostart"
+END_MARK="# END vbot-tailscale autostart"
 APPLY=0
 REMOVE=0
 
@@ -31,7 +31,20 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-[ -x "$BASE/bin/tailscaled" ] || { echo "找不到 $BASE/bin/tailscaled，请先运行 dog_tailscale_up.sh --check" >&2; exit 1; }
+# 已有安装（例如 apps/tailscale/start.sh）优先复用，不覆盖
+EXISTING_START="/userdata/vbot/apps/tailscale/start.sh"
+START_PATH="$APP_DIR/start.sh"
+REUSE=0
+if [ -r "$EXISTING_START" ]; then
+  START_PATH="$EXISTING_START"
+  REUSE=1
+  echo "复用已有启动脚本: $START_PATH（不覆盖）"
+elif [ -x "$BASE/bin/tailscaled" ]; then
+  : # 稍后生成 start.sh
+else
+  echo "找不到 $BASE/bin/tailscaled，也没有 $EXISTING_START，请先运行 dog_tailscale_up.sh" >&2
+  exit 1
+fi
 [ -w /userdata/vbot ] || { echo "/userdata/vbot 不可写" >&2; exit 1; }
 
 START_SH="$(mktemp)"
@@ -55,7 +68,7 @@ exec "\$BASE/bin/tailscaled" \\
 EOF
 
 BLOCK="$BEGIN_MARK
-nohup /bin/bash $APP_DIR/start.sh </dev/null >>$APP_DIR/logs/startup.log 2>&1 &
+nohup /bin/bash $START_PATH </dev/null >>$APP_DIR/logs/startup.log 2>&1 &
 $END_MARK"
 
 if [ "$REMOVE" = "1" ]; then
@@ -83,9 +96,16 @@ if [ "$REMOVE" = "1" ]; then
   exit 0
 fi
 
+if grep -qF "$BEGIN_MARK" "$INIT" 2>/dev/null; then
+  echo "$INIT 已包含 vbot-tailscale 自启标记块，无需重复写入。"
+  exit 0
+fi
+
 if [ "$APPLY" != "1" ]; then
-  echo "预演：将创建 $APP_DIR/start.sh："
-  sed 's/^/  | /' "$START_SH"
+  if [ "$REUSE" = "0" ]; then
+    echo "预演：将创建 $APP_DIR/start.sh："
+    sed 's/^/  | /' "$START_SH"
+  fi
   echo
   echo "预演：将向 $INIT 追加："
   printf '%s\n' "$BLOCK" | sed 's/^/  | /'
@@ -95,9 +115,11 @@ if [ "$APPLY" != "1" ]; then
 fi
 
 mkdir -p "$APP_DIR/logs"
-cp "$START_SH" "$APP_DIR/start.sh"
-chmod u+x "$APP_DIR/start.sh"
-bash -n "$APP_DIR/start.sh" || { echo "start.sh 语法检查失败" >&2; exit 1; }
+if [ "$REUSE" = "0" ]; then
+  cp "$START_SH" "$APP_DIR/start.sh"
+  chmod u+x "$APP_DIR/start.sh"
+fi
+bash -n "$START_PATH" || { echo "start.sh 语法检查失败" >&2; exit 1; }
 
 if grep -qF "$BEGIN_MARK" "$INIT" 2>/dev/null; then
   echo "$INIT 已包含标记块，未重复追加。"
