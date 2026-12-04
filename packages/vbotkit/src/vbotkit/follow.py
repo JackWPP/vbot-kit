@@ -117,12 +117,33 @@ class FollowObservation:
         value = self.ranging
         if isinstance(value, dict) and isinstance(value.get("ranging"), dict):
             return value["ranging"]
+        # 设备端 uwb_ranging() 的信封键是 uwb_ranging，不是 ranging。
+        if isinstance(value, dict) and isinstance(value.get("uwb_ranging"), dict):
+            return value["uwb_ranging"]
         return value if isinstance(value, dict) else {}
 
     def distance(self) -> Optional[float]:
         view = self._ranging_view()
         filtered = _number(view.get("distance_filtered"))
-        return filtered if filtered is not None else _number(view.get("distance"))
+        if filtered is None:
+            filtered = _number(view.get("distance_filtered_m"))
+        if filtered is not None:
+            return filtered
+        raw = _number(view.get("distance"))
+        return raw if raw is not None else _number(view.get("distance_m"))
+
+    def angle_deg(self) -> Optional[float]:
+        """机体水平方位角（度）。设备摘要用 ``angle_filtered_deg``，原始消息用 ``angle``。
+
+        本仓库把正值定义为机体左侧（逆时针）。``/uwb/data`` 的角度符号尚未在实机核对，
+        调用方不得把它当成已经标定的世界航向。
+        """
+        view = self._ranging_view()
+        for key in ("angle_filtered_deg", "angle_deg", "angle_filtered", "angle"):
+            number = _number(view.get(key))
+            if number is not None:
+                return number
+        return None
 
     def confidence(self) -> Optional[float]:
         return _number(self._ranging_view().get("pos_confidence"))

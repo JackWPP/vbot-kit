@@ -126,6 +126,27 @@ class FollowSupervisorTests(unittest.TestCase):
         self.assertEqual(decision.state, STATE_DEGRADED)
         self.assertIn("ranging_stale", decision.reason)
 
+    def test_device_uwb_envelope_exposes_filtered_distance_and_angle(self):
+        observation = FollowObservation(
+            now=0.0,
+            status={"status": {"posture": 1, "motion": 0}, "age_ms": 10},
+            uwb={"uwb_state": {"state_name": "RANGING", "battery_percentage": 80}, "age_ms": 10},
+            ranging={
+                "uwb_ranging": {
+                    "distance_m": 1.4,
+                    "distance_filtered_m": 1.25,
+                    "angle_deg": 4.0,
+                    "angle_filtered_deg": -12.0,
+                    "pos_confidence": 70,
+                },
+                "age_ms": 20,
+            },
+        )
+        self.assertEqual(observation.distance(), 1.25)
+        self.assertEqual(observation.angle_deg(), -12.0)
+        decision = self.supervisor.step(observation)
+        self.assertEqual(decision.action, ACTION_ENABLE)
+
     def test_history_and_reset(self):
         self.supervisor.step(snapshot(now=0.0))
         self.supervisor.reset()

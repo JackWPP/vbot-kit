@@ -46,6 +46,7 @@ try:  # pragma: no cover - 设备端分支
         ssh_argv,
     )
     from .follow import FollowSupervisor, FollowDecision
+    from .detour import DetourPlanner, FollowDetourSession
     from .patrol import PatrolRunner, Route, load_route, validate_route
     _HOST_LAYER_AVAILABLE = True
 except ImportError:  # pragma: no cover - 设备端 bundle
@@ -61,7 +62,9 @@ from .version import (
 )
 
 __all__ = [
+    "DetourPlanner",
     "Device",
+    "FollowDetourSession",
     "open_device",
     "CAPABILITIES",
     "Capability",

@@ -80,6 +80,11 @@
 进度（2026-12-01）：`packages/vbotkit/src/vbotkit/follow.py`（`FollowSupervisor` 状态机）与
 `apps/follow-demo/` 已交付，10 个离线用例全绿；`--simulate` 可演示降级/停止路径；真机未验证。
 
+进度（2026-12-02）：官方 `FOLLOWING` 已在实机确认会走到标签附近。同一天补了绕行层
+`vbotkit.detour`：卡住且前方挡住、侧面空时给出绕行点，经 `NAV_TO_POINT` 交回跟随，
+不写速度。`--simulate-detour` 与 `tests/test_detour.py` 在离线平面里复现"挡住要绕"。
+雷达采样、手持端心跳的真机闭环、以及 `NAV_TO_POINT` 会不会真的走到绕行点，都还没做。
+
 验收：现场 10 分钟连续跟随无失联；失联 3 秒内降级并停下；报告能复盘每一次状态切换。
 
 ### P3 建图与定位

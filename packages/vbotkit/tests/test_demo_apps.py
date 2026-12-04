@@ -42,6 +42,29 @@ class FollowDemoTests(unittest.TestCase):
         completed = run(FOLLOW)
         self.assertEqual(completed.returncode, 2)
 
+    def test_simulate_detour_stays_offline_and_passes(self):
+        completed = run(FOLLOW, "--simulate-detour", "--host", "vbot@192.0.2.1")
+        self.assertEqual(completed.returncode, 0, completed.stderr + completed.stdout)
+        self.assertIn("SIMULATION", completed.stdout)
+        payload = json.loads(completed.stdout[completed.stdout.index("{"):])
+        self.assertTrue(payload["simulation"])
+        self.assertTrue(payload["not_a_device_reading"])
+        self.assertTrue(payload["ok"], payload.get("failures"))
+        by_label = {item["label"]: item for item in payload["episodes"]}
+        self.assertGreater(
+            by_label["pallet_no_detour"]["final_tag_distance"],
+            by_label["pallet_detour"]["final_tag_distance"],
+        )
+        self.assertFalse(by_label["pallet_detour"]["entered_obstacle"])
+        self.assertGreater(by_label["pallet_detour"]["detour_commands"], 0)
+        self.assertEqual(by_label["corridor_t0"]["detour_commands"], 0)
+        self.assertEqual(by_label["pallet_detour"]["velocity_commands"], 0)
+
+    def test_simulate_detour_does_not_replace_motion_gate(self):
+        completed = run(FOLLOW, "--host", "vbot@192.0.2.1")
+        self.assertEqual(completed.returncode, 10, completed.stderr)
+        self.assertIn("L3", completed.stderr)
+
 
 class MappingDemoTests(unittest.TestCase):
     def test_status_requires_host(self):
