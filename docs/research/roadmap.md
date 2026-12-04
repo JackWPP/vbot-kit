@@ -125,9 +125,11 @@
   2026-12-04 已手动拉起并写入 `/userdata/vbot/init.sh` 自启标记块，Mac 可直连 `100.102.146.74`。
 - 工具与步骤：`tools/remote-access/`（probe / 体检 / 安装 / 自启 / autossh 备选）。
 - 待验证：一次正常重启后的自启；DERP 与直连质量。
-- 已实测（2026-12-04，两次对照）：内置 4G **有通用出网**（百度 200、tinyproxy CONNECT 200）；失联原因
-  是 Wi-Fi→4G 切换时 Tailscale 控制连接被 RST、恢复慢（~1.5 min），不是网络封闭。下一步：加网络切换
-  看门狗、自建 DERP、或 autossh/frp 兜底；4G 下 22 端口与长连接尚未测。
+- 已实测（2026-12-04，三次对照）：店内 Wi-Fi 上 Tailscale 直连、自启与看门狗均打通；**内置 4G 是境内可达、
+  境外封锁的白名单卡**——境内站点 200、境外控制面（`controlplane.tailscale.com`）超时，`netcheck` 报
+  `UDP: false`/`no addr found`，因此 4G 上 Tailscale 无法工作（重启 tailscaled 无效，看门狗已加"控制面不可达
+  不重启"门）。远程接入选型：境内 VPS 反向隧道（autossh/frp）或自建控制面（Headscale），户外则可给狗配
+  独立 4G CPE/热点；整机重启自启与 4G 22 端口/长连接仍未验证。
 - 证据：[docs/verification/2026-12-04-remote-access.md](../verification/2026-12-04-remote-access.md)。
 
 ## 2. 户外工厂场景的风险清单

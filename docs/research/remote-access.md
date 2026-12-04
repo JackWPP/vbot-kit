@@ -43,21 +43,37 @@
 
 tailscaled 日志给出了原因：`control: lite map update error ... read tcp 192.168.127.2:46740->192.200.0.116:443: read: connection reset by peer`，随后对大量 DERP 节点做探测，但始终没能重新建立可用路径；Wi-Fi 回来后 ~10 秒恢复。
 
-**修正后的结论**：
+**第三次（11:06 切换瞬间抓样，狗端 `/tmp/probe4g.sh`，日志 `/tmp/4g_probe2.log`）**：同一时刻
 
-- **内置 4G 有通用互联网出口**，不是封闭专网；"App 仍可用"只是因为它同样跑在这条出网上。
-- Wi-Fi ⇄ 4G 切换时，Tailscale 的持久控制连接被 RST、P2P 打洞失败、DERP 恢复慢，造成约 1.5 分钟的 tailnet 中断——这是客户端行为问题，不是网络不可用。
-- 未测：4G 下 22 端口的放行情况与长连接保持性（缺一次窗口）；4G 套餐的流量配额/限速。
+| 探测项 | Wi-Fi 上 | 4G 上 |
+| --- | --- | --- |
+| `https://www.baidu.com` | 200 | **200** |
+| `https://controlplane.tailscale.com/health` | 404（可达） | **000（超时）** |
+| `https://login.tailscale.com` | 302（可达） | **000** |
+| `https://ifconfig.me` / `api.ipify.org`（境外） | 200 / 000 | **000 / 000** |
+| `152.136.121.153:443`（境内 VPS/厂商云） | open | **open** |
+| `tailscaled netcheck` | - | **`UDP: false`、`IPv4: (no addr found)`、`Nearest DERP: unknown`** |
+
+**结论（已修正）**：
+
+- **内置 4G 是"境内可达、境外封锁"的白名单型物联网卡**：境内 HTTP(S)（baidu、境内 VPS）通，境外 IP（Tailscale 控制面 `192.200.0.x`、ifconfig.me、api.ipify.org）一律超时。
+- Tailscale 的**控制面在境外**，4G 上连控制面都建不起来 → 拿不到 netmap → 自建 DERP（境内可达）也用不上；`netcheck` 的 `UDP: false`/`no addr found` 是同一原因的表象。**因此 Tailscale 在内置 4G 上不可能工作，重启 tailscaled 也无效**——这正是 10:50 那次"看门狗重启后仍连不上"的真实原因。
+- Wi-Fi 恢复后 tailscaled 可自愈（11:04 恢复 Running/5 peer 在线）；切换瞬间的 RST 只是表象，不是根因。
+- 未测：4G 下 22 端口的入站（CGNAT 本来就不可入站）与长连接保持性；4G 套餐的流量配额/限速。
 
 ## 1.6 落地：看门狗 + 现成 DERP
 
 - **DERP 不用自建**：该 tailnet 已有自建 DERP 区 `cn-bj`（`netcheck` 报 `cn-bj: 8.5ms (Beijing Self-Hosted)`），
   且有一个中继节点 `100.127.233.70`（`derp-relay`，ping 7 ms 直连）。需要时它会自动生效。
 - **看门狗**（已实装）：`tools/remote-access/dog_tailscale_watchdog.sh`，在设备上轮询
-  `tailscale ping` 到默认对端，连续 3 次失败（间隔 30 s）就重启 tailscaled，冷却 300 s 防抖；
-  已写入 `/userdata/vbot/init.sh` 自启块，日志在 `apps/tailscale/logs/watchdog.log`。
-- 真实重启演练通过（tailscaled pid 更换、tailnet 约 5 秒恢复、日志与 `--status` 一致）。
-- 备选仍是 autossh/frp 反向隧道；目前 Tailscale + 看门狗已够用，暂不引入。
+  `tailscale ping` 到默认对端（`--interval 20 --failures 2 --cooldown 120`，检查约 40 s 触发），
+  重启后 `--grace` 宽限并重试复查；**重启前先探测控制面**（`curl controlplane.tailscale.com/health`），
+  不可达（4G 白名单链路）就直接跳过重启并记日志——这种网络重启无效，只会打断 Wi-Fi 恢复后的自愈。
+  已写入 `/userdata/vbot/init.sh` 自启块，日志 `apps/tailscale/logs/watchdog.log`，状态 `--status`。
+- 真实重启演练通过（tailscaled pid 更换、tailnet 约 5 秒恢复、日志与 `--status` 一致）；10:50 那次失败已定位为
+  **重启锁 fd 被子进程继承**（`restart skipped: restart lock busy`），已用 `8>&- 9>&-` 关闭并显式 `flock -u 8` 修复。
+- **4G 场景的替代路径**（Tailscale 无效时）：境内可达的自备 VPS 上做反向隧道（autossh `-R` 或 frp），
+  或给狗配独立 4G CPE/手机热点（普通 SIM，可通境外），或在 4G 窗口内走厂商云（私有协议，不可脚本化）。
 
 ## 2. 厂商 4G 的真实边界
 

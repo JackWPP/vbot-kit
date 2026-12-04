@@ -34,6 +34,7 @@ PEERS="$DEFAULT_PEERS"
 INTERVAL=30
 FAILURES=3
 COOLDOWN=300
+GRACE=90
 
 log() { ts=$(date '+%Y-%m-%dT%H:%M:%S%z' 2>/dev/null || date); printf '%s %s\n' "$ts" "$*" >>"$LOG_FILE" 2>/dev/null; }
 say() { printf '%s\n' "$*"; }
@@ -59,10 +60,15 @@ backend_state() {
 }
 
 peer_pong() {
-    out=$("$TS_BIN" --socket="$SOCK" ping -c 1 --timeout 4s "$1" 2>&1)
-    case $out in
-        *"pong from"*) return 0 ;;
-    esac
+    # Two attempts: a single lost disco ping under load is not evidence of a dead path.
+    i=0
+    while [ $i -lt 2 ]; do
+        out=$("$TS_BIN" --socket="$SOCK" ping -c 1 --timeout 6s "$1" 2>&1)
+        case $out in
+            *"pong from"*) return 0 ;;
+        esac
+        i=$((i + 1))
+    done
     return 1
 }
 
@@ -88,6 +94,16 @@ check_health() {
 
 tailscaled_pids() { pgrep -f "$APP_DIR/tailscale_.*/tailscaled" 2>/dev/null; }
 
+control_plane_reachable() {
+    # Return 0 when the Tailscale control plane answers. A walled-garden uplink
+    # (domestic-only 4G IoT plan) cannot reach it, and restarting cannot help.
+    code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 8 https://controlplane.tailscale.com/health 2>/dev/null)
+    case $code in
+        ''|000) return 1 ;;
+        *) return 0 ;;
+    esac
+}
+
 restart_tailscaled() {
     # Serialize with any other watchdog instance that is also trying to restart.
     exec 8>"$APP_DIR/run/restart.lock" 2>/dev/null || true
@@ -104,6 +120,19 @@ restart_tailscaled() {
         fi
     fi
     log "restarting tailscaled (state unhealthy)"
+
+    # A restart cannot fix a network that cannot reach the control plane: the built-in
+    # 4G plan allows domestic hosts but blocks foreign IPs (controlplane.tailscale.com
+    # resolves to 192.200.0.x and times out), so tailscaled can never build a netmap
+    # there. Killing it just drops the session that recovers by itself once a usable
+    # uplink returns. Observed 2026-12-04 11:00: netcheck "no addr found", backend NoState.
+    if ! control_plane_reachable; then
+        say "restart skipped: control plane unreachable (walled-garden uplink)"
+        log "restart skipped: control plane unreachable (likely 4G domestic-only plan)"
+        flock -u 8 2>/dev/null || true
+        return 2
+    fi
+
     pids=$(tailscaled_pids)
     if [ -n "$pids" ]; then
         kill $pids 2>/dev/null
@@ -113,13 +142,18 @@ restart_tailscaled() {
     fi
     sleep 1
     [ -d "$APP_DIR/run" ] || mkdir -p "$APP_DIR/run"
-    ( cd "$APP_DIR" && nohup /bin/bash ./start.sh </dev/null >>"$APP_DIR/logs/startup.log" 2>&1 & )
+    # fd 8 (restart lock) must NOT leak into the new tailscaled: a descendant holding it
+    # makes later restarts fail with "restart lock busy" (observed 2026-12-04 10:50).
+    # Close BOTH lock fds: restart lock (8) and watchdog singleton lock (9) must not be
+    # inherited, or a restarted tailscaled keeps them and blocks every future instance.
+    ( cd "$APP_DIR" && exec nohup /bin/bash ./start.sh </dev/null >>"$APP_DIR/logs/startup.log" 2>&1 ) 8>&- 9>&- &
     i=0
     while [ $i -lt 30 ]; do
         [ -S "$SOCK" ] && break
         sleep 1; i=$((i + 1))
     done
     sleep 3
+    flock -u 8 2>/dev/null || true
     printf '%s\n' "$(date +%s)" >"$stamp"
     if check_health >/dev/null 2>&1; then
         say "restart ok"
@@ -213,6 +247,7 @@ while [ $# -gt 0 ]; do
         --interval) INTERVAL=$2; shift ;;
         --failures) FAILURES=$2; shift ;;
         --cooldown) COOLDOWN=$2; shift ;;
+        --grace) GRACE=$2; shift ;;
         --peer) PEERS="$2"; shift ;;
         -h|--help) usage; exit 0 ;;
         *) say "unknown option: $1"; usage; exit 2 ;;
@@ -254,6 +289,8 @@ case $MODE in
                 if [ "$fails" -ge "$FAILURES" ]; then
                     restart_tailscaled >>"$LOG_FILE" 2>&1
                     fails=0
+                    log "post-restart grace ${GRACE}s"
+                    sleep "$GRACE"
                 fi
             fi
             sleep "$INTERVAL"

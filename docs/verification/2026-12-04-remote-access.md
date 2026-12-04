@@ -62,7 +62,33 @@
 
 tailscaled 日志：`control: lite map update error ... read tcp 192.168.127.2:46740->192.200.0.116:443: read: connection reset by peer`（02:17:48 UTC）。
 
-**结论修正**：4G 有通用出网（百度 200、tinyproxy CONNECT 200）；上次"设备无互联网"的判断不成立，失联是 Tailscale 在 Wi-Fi→4G 切换时未及时重连。未测：22 端口放行、长连接保持、流量配额。
+**结论**：4G 上境内站点可达（百度 200、tinyproxy CONNECT 200），但境外控制面不可达；后续 §3.8 用一次切换瞬间抓样确认了"境内可达、境外封锁"的白名单特征。
+
+### 3.8 第三次抓样：4G 是境内白名单（11:06 切换瞬间）
+
+| 探测项 | Wi-Fi 上（基线） | 4G 上 |
+| --- | --- | --- |
+| `https://www.baidu.com` | 200 | **200** |
+| `https://controlplane.tailscale.com/health` | 404 | **000** |
+| `https://login.tailscale.com` | 302 | **000** |
+| `https://ifconfig.me` / `api.ipify.org` | 200 / 000 | **000 / 000** |
+| `152.136.121.153:443` / `:26101`（境内） | open / open | **open / open** |
+| `tailscaled netcheck` | — | **`UDP: false`、`IPv4: (no addr found)`、`Nearest DERP: unknown`** |
+
+同时刻 `/tmp/4g_diag.log`：10:58:32 `pub=?`、peer `none`；10:59:44 `self_online=false` 触发看门狗重启（pid `1388100`）；11:00:03 `netcheck` 如上；11:02:30 第二次重启后 `backend=NoState`（pid `1406822`）；11:03:49 Wi-Fi 回来，11:04 恢复 `Running/relay=cn-bj/peers_online=5`。
+
+**结论（最终）**：内置 4G 是境内可达、境外封锁的物联网卡 → Tailscale 控制面（境外）不可达 → 4G 上 Tailscale **不可能工作**，重启 tailscaled 属无效动作。远程接入要么走境内 VPS 反向隧道/自建控制面，要么给狗配独立 4G CPE/热点。
+
+### 3.9 看门狗加固（L2，已部署）
+
+| 改动 | 原因与效果 |
+| --- | --- |
+| 重启前探测控制面 | `control_plane_reachable()` 用 `curl controlplane.tailscale.com/health`；不可达（4G 白名单）时只记日志、不重启，避免无意义中断 |
+| 重启锁 fd 泄漏修复 | 10:50 实测 `restart skipped: restart lock busy`：`start.sh` 继承 `8>`/`9>` 导致后续重启永远被挡；子进程改为 `( … ) 8>&- 9>&- &` 并显式 `flock -u 8` |
+| 重启后宽限 | `--grace`（daemon 重启后 sleep 宽限）再复查，配合 `peer_pong` 每 peer 重试 2 次、`--timeout 6s`，避免高负载误判 |
+| 参数调整 | daemon 以 `--interval 20 --failures 2 --cooldown 120` 运行（约 40 s 触发） |
+
+复核：`--status` 显示 watchdog pid、tailscaled pid、两 peer pong；daemon 于 11:10:32 重启（pid `1461279`）。
 
 ### 3.7 看门狗脚本（L2，已实装并演练）
 
@@ -79,7 +105,9 @@ tailscaled 日志：`control: lite map update error ... read tcp 192.168.127.2:4
 ## 4. 未验证 / 待办
 
 - **重启后自启**：未重启设备，`init.sh` 是否被系统调用尚待一次正常重启验证。
-- **4G 下 22 端口/长连接**：未测（用户未再开窗口）；决定是否需要 autossh 兜底。
+- **4G 下 22 端口/长连接**：未测（用户未再开窗口）；且 4G 境外封锁已确认，SSH 反向隧道必须指向境内可达主机。
+- **整机重启后自启**：`init.sh` 两个标记块（tailscale + watchdog）已写入，尚未做一次正常重启验证。
+- **境内 VPS 反向隧道 / 自建控制面（Headscale）**：未实施，待用户确认可用主机与授权；这是 4G 场景唯一可脚本化的远程路径。
 - **重启后自启**：`init.sh` 已含 tailscale 与 watchdog 两个标记块，尚未做一次整机重启验证。
 - `device.info` 在设备重负载下的 5s 超时：考虑放宽该能力的默认超时，或在文档中提示。
 - Mac 与设备间当前走 DERP；若现场 NAT 允许，后续可观察是否升级为 direct。
