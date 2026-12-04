@@ -8,7 +8,7 @@
 #   setsid nohup /bin/sh /tmp/4g_diag.sh </dev/null >/dev/null 2>&1 &
 #   tail -f /tmp/4g_diag.log
 #
-# Optional: --minutes N (default 10) --peers "100.127.233.70 100.67.103.118" --interval S (10)
+# Optional: --minutes N (default 10) --peers "<DERP_PEER_IP> 100.67.103.118" --interval S (10)
 set -u
 
 BASE=/userdata/vbot/apps/tailscale
@@ -17,7 +17,7 @@ SOCK="$BASE/run/tailscaled.sock"
 OUT=${VBOT_4G_DIAG_LOG:-/tmp/4g_diag.log}
 MINUTES=10
 INTERVAL=10
-PEERS="100.127.233.70 100.67.103.118"
+PEERS="<DERP_PEER_IP> 100.67.103.118"
 
 while [ $# -gt 0 ]; do
     case $1 in

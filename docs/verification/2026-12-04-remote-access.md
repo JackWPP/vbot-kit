@@ -1,14 +1,14 @@
 # 验证记录：远程接入恢复（2026-12-04）
 
 > 目标设备：VBOT EDU 四足，店内 Wi-Fi；本次**未读取** `/ota_version`（SSH 会话只做了网络/进程层检查，未跑 `vbot doctor` 的版本采样——实际跑过一次 `vbot doctor`，见 §4）。
-> 执行位置：Mac（`[电脑]`）+ 跳板机 `xgx@100.106.242.50` + 设备 `vbot@192.168.31.73` / tailnet `100.102.146.74`。
+> 执行位置：Mac（`[电脑]`）+ 跳板机 `<jumpuser>@<JUMP_TAILNET_IP>` + 设备 `vbot@<DEVICE_LAN_IP>` / tailnet `<TAILNET_IP>`。
 > 级别：L1 只读为主；L2 两项（启动已有 tailscaled、创建 `/userdata/vbot/init.sh` 自启入口），均在用户"机器狗目前开机了，你试试看"的指示下完成。
 
 ## 1. 结论
 
 - 之前的 Tailscale **没有被删**：安装在 `/userdata/vbot/apps/tailscale/`（1.104.7 + 状态文件 + 日志），只是**重启后没有自启动**，节点因此显示 offline。
-- 手动拉起后节点恢复在线：`vbot-bighead 100.102.146.74`，从 Mac `tailscale ping` 经 DERP(cn-bj) 约 52–64 ms。
-- **直接 SSH 打通**：Mac 上 `ssh vbot@100.102.146.74` 成功（userspace-networking 模式支持入站到本机 sshd），不再需要 ProxyJump。
+- 手动拉起后节点恢复在线：`vbot-bighead <TAILNET_IP>`，从 Mac `tailscale ping` 经 DERP(cn-bj) 约 52–64 ms。
+- **直接 SSH 打通**：Mac 上 `ssh vbot@<TAILNET_IP>` 成功（userspace-networking 模式支持入站到本机 sshd），不再需要 ProxyJump。
 - 已创建 `/userdata/vbot/init.sh`（此前不存在）并写入自启标记块；用"重复执行 init.sh"验证了 flock 会拒绝第二个实例（只保留 1 个 tailscaled）。
 
 ## 2. 现场事实
@@ -16,7 +16,7 @@
 | 检查 | 结果 |
 | --- | --- |
 | 设备身份 | `hostname=ubuntu`，kernel `6.1.158-rt58 ... aarch64`，device-tree model `VitaDynamics vita01 c_mbbm1.0` |
-| 网络接口 | `eth0 192.168.127.2/24`（默认路由 `192.168.127.10`）、`eth1 192.168.125.2/24`（DOWN）、无 wlan 接口；从店内网段经 `192.168.31.73` 可达 |
+| 网络接口 | `eth0 192.168.127.2/24`（默认路由 `192.168.127.10`）、`eth1 192.168.125.2/24`（DOWN）、无 wlan 接口；从店内网段经 `<DEVICE_LAN_IP>` 可达 |
 | 出网 | ping 223.5.5.5 / 1.1.1.1 / baidu 均通；`curl https://...` HTTP 200 |
 | 域名解析 | `pkgs.tailscale.com` **DNS 解析失败**（设备侧）；因此安装包改为 Mac 下载后 `scp` 过去 |
 | 磁盘 | `/userdata` 73G，已用 15G（22%） |
@@ -26,11 +26,11 @@
 
 ## 3. 实际操作与证据
 
-1. 跳板机 → 设备：`ssh -J xgx@100.106.242.50 vbot@192.168.31.73`（旧 `id_ed25519` 仍有效）。
+1. 跳板机 → 设备：`ssh -J <jumpuser>@<JUMP_TAILNET_IP> vbot@<DEVICE_LAN_IP>`（旧 `id_ed25519` 仍有效）。
 2. 启动已有安装：`/userdata/vbot/apps/tailscale/start.sh`（background），`pgrep` 出现 1 个 tailscaled；日志显示 DNS 配置与 DERP 连接。
-3. 设备侧 `tailscale --socket=run/tailscaled.sock status`：`vbot-bighead 100.102.146.74` 在线。
-4. Mac 侧 `tailscale ping 100.102.146.74`：`pong ... via DERP(cn-bj) in 64ms / 52ms`。
-5. Mac 侧 `ssh vbot@100.102.146.74 'whoami; hostname; uptime'` → `vbot / ubuntu / up 2:01`。
+3. 设备侧 `tailscale --socket=run/tailscaled.sock status`：`vbot-bighead <TAILNET_IP>` 在线。
+4. Mac 侧 `tailscale ping <TAILNET_IP>`：`pong ... via DERP(cn-bj) in 64ms / 52ms`。
+5. Mac 侧 `ssh vbot@<TAILNET_IP> 'whoami; hostname; uptime'` → `vbot / ubuntu / up 2:01`。
 6. 自启：创建 `/userdata/vbot/init.sh`：
    ```
    #!/bin/sh
@@ -57,7 +57,7 @@
 | 时间 | Mac 侧 | 狗侧探测（`/tmp/4g_probe.log`） |
 | --- | --- | --- |
 | 10:13:38 | — | `ping=ok dns=ok baidu=200 proxy=200 ext=3`，`tping=pong` |
-| 10:14:21–10:16:03 | `tailscale ping` 无应答 | `ping=ok dns=ok baidu=200 proxy=200`；外联保留 `152.136.121.153:26101`、`192.200.0.116:443`；`tping=no reply` |
+| 10:14:21–10:16:03 | `tailscale ping` 无应答 | `ping=ok dns=ok baidu=200 proxy=200`；外联保留 `<VPS_IP>:26101`、`192.200.0.116:443`；`tping=no reply` |
 | 10:16:03 起 | 恢复 `pong` | `tping=pong` |
 
 tailscaled 日志：`control: lite map update error ... read tcp 192.168.127.2:46740->192.200.0.116:443: read: connection reset by peer`（02:17:48 UTC）。
@@ -72,7 +72,7 @@ tailscaled 日志：`control: lite map update error ... read tcp 192.168.127.2:4
 | `https://controlplane.tailscale.com/health` | 404 | **000** |
 | `https://login.tailscale.com` | 302 | **000** |
 | `https://ifconfig.me` / `api.ipify.org` | 200 / 000 | **000 / 000** |
-| `152.136.121.153:443` / `:26101`（境内） | open / open | **open / open** |
+| `<VPS_IP>:443` / `:26101`（境内） | open / open | **open / open** |
 | `tailscaled netcheck` | — | **`UDP: false`、`IPv4: (no addr found)`、`Nearest DERP: unknown`** |
 
 同时刻 `/tmp/4g_diag.log`：10:58:32 `pub=?`、peer `none`；10:59:44 `self_online=false` 触发看门狗重启（pid `1388100`）；11:00:03 `netcheck` 如上；11:02:30 第二次重启后 `backend=NoState`（pid `1406822`）；11:03:49 Wi-Fi 回来，11:04 恢复 `Running/relay=cn-bj/peers_online=5`。
@@ -95,20 +95,40 @@ tailscaled 日志：`control: lite map update error ... read tcp 192.168.127.2:4
 | 项 | 结果 |
 | --- | --- |
 | 部署 | `tools/remote-access/dog_tailscale_watchdog.sh` → `/userdata/vbot/apps/tailscale/watchdog.sh`（256 行，`sh -n`/`bash -n` 通过） |
-| `--status` | 识别 tailscaled pid、socket、BackendState=Running，两个 peer（`100.127.233.70`、`100.106.242.50`）均 `pong` |
+| `--status` | 识别 tailscaled pid、socket、BackendState=Running，两个 peer（`<DERP_PEER_IP>`、`<JUMP_TAILNET_IP>`）均 `pong` |
 | `--once` | 健康时退出码 0 |
 | `--install` | 往 `/userdata/vbot/init.sh` 追加标记块（先备份 `init.sh.bak-*`），重复执行不重复追加（1 个块） |
 | 重启演练 | 用不可达 peer `100.99.99.99` 触发：日志 `restarting tailscaled` → tailscaled pid `793413` → `1250053`，tailnet 约 5 秒恢复，`run/last-restart` 已写入 |
 | 防抖 | 演练后 300 s 冷却内再次触发会被 `cooldown` 跳过（重启锁 `run/restart.lock` 防并发） |
 | 守护进程 | `--daemon` 运行中，flock 保证单实例；日志显示 `watchdog started (interval=30s failures=3 cooldown=300s peers=...)` |
 
+### 3.10 VPS 反向中转（chisel，L2，已实装并验证）
+
+用户提供自备境内 VPS（`wppjkw@<VPS_IP>`）并授权使用。目标：绕开 4G 白名单（Tailscale 控制面在境外不可达），
+让狗主动连境内 VPS，Mac 经 VPS 接入。
+
+| 步骤 | 证据 |
+| --- | --- |
+| VPS 环境 | OpenCloudOS 9（`VM-0-10-opencloudos`，kernel 6.6.119），sshd 9.3；`sudo -n` 不可用，普通用户 + crontab 可用 |
+| 登录方式 | 密码认证需 `PreferredAuthentications=keyboard-interactive,password`（纯 password 失败）；之后把 Mac 公钥追加进 `authorized_keys`（9→10 条），`BatchMode=yes` 免密 |
+| sshd 限制 | 狗执行 `ssh -R` 被拒：`Remote: Server has disabled port forwarding.`（仅 local forwarding，ProxyJump 正常）→ 改用 chisel |
+| 二进制 | `chisel 1.10.1`：amd64 sha256 `0a76c28f…545572c`、arm64 sha256 `c6f4a347…e60656a`；VPS 放 `~/apps/chisel/`，狗放 `/userdata/vbot/apps/chisel/` |
+| 服务端 | `chisel server --reverse --port 26190 --keyfile server.key --auth vbot:<TOKEN>`，fingerprint `40VdP5I+5yf+SiVVOyh94UZXqjFYkNnadD3e9p/aBgs=`；`ss -ltn` 出现 `*:26190` 与 `127.0.0.1:26191` |
+| 客户端 | 狗 `chisel client --auth … --fingerprint … http://<VPS_IP>:26190 R:127.0.0.1:26191:127.0.0.1:22`；注意必须 `http://`（`wss://` 报 `tls: first record does not look like a TLS handshake`） |
+| Mac 接入 | `ssh -J wppjkw@<VPS_IP> -p 26191 vbot@127.0.0.1 'whoami; hostname'` → `vbot / ubuntu` |
+| 身份固定 | 狗本机 `ssh-keyscan 127.0.0.1` 与隧道内 `ssh-keyscan -p 26191 127.0.0.1` 指纹一致（`AAAAC3NzaC1lZDI1NTE5AAAAIEOqXOOhsahcDsTY9E5GqiLUK1smCtKrR4V0+QmtuZN+`），已写入 Mac `known_hosts` 的 `[127.0.0.1]:26191` |
+| vbotkit 闭环 | `vbot --host vbot@127.0.0.1 --ssh-port 26191 --ssh-option ProxyJump=wppjkw@<VPS_IP> doctor` → 42 能力、`V1.6.0-17`；`--json status` → `STANDING/IDLE/age_ms=0` |
+| 自启 | VPS：`server.sh`（loop+flock+日志轮转）+ `crontab @reboot`（保留原有 `daily-check.sh` 条目）；狗：`init.sh` 追加 `# BEGIN vbotkit-chisel autostart` 块（共 3 块，`sh -n` 通过） |
+| 韧性 | 杀狗端 client（pid 1560018→1566645）自动重连；杀 VPS server（3635902→3637011）自动重启，隧道恢复并输出 `tunnel-ok-after-server-restart` |
+| 清理 | VPS `authorized_keys` 删除实验用 `restrict,permitlisten=…` 条目（10→9 条，只剩既有 9 条 + Mac 公钥）；狗删除未用的 `~/.ssh/vbot_tunnel_ed25519*` |
+| 隐私 | 文档与脚本中的真实地址统一替换为 `<VPS_IP>`/`<TAILNET_IP>`/`<JUMP_TAILNET_IP>` 等占位符；token 只存两端 600 权限文件，不进 Git |
+
 ## 4. 未验证 / 待办
 
-- **重启后自启**：未重启设备，`init.sh` 是否被系统调用尚待一次正常重启验证。
-- **4G 下 22 端口/长连接**：未测（用户未再开窗口）；且 4G 境外封锁已确认，SSH 反向隧道必须指向境内可达主机。
-- **整机重启后自启**：`init.sh` 两个标记块（tailscale + watchdog）已写入，尚未做一次正常重启验证。
-- **境内 VPS 反向隧道 / 自建控制面（Headscale）**：未实施，待用户确认可用主机与授权；这是 4G 场景唯一可脚本化的远程路径。
-- **重启后自启**：`init.sh` 已含 tailscale 与 watchdog 两个标记块，尚未做一次整机重启验证。
+- **整机重启后自启**：`init.sh` 已含 tailscale / watchdog / chisel 三个标记块，尚未做一次正常重启验证。
+- **4G 单网下 chisel**：未测（需用户再关一次 Wi-Fi 或带到户外）；预期可行（VPS 为境内主机，4G 实测 26101/26143 等端口可达）。
+- **4G 长连接保持**：未知；若掉线，靠 client 5 秒重试自愈，行为待观察。
+- **自建控制面（Headscale）**：未实施，暂不需要（chisel 已覆盖 4G 场景）。
 - `device.info` 在设备重负载下的 5s 超时：考虑放宽该能力的默认超时，或在文档中提示。
 - Mac 与设备间当前走 DERP；若现场 NAT 允许，后续可观察是否升级为 direct。
 
@@ -117,4 +137,6 @@ tailscaled 日志：`control: lite map update error ... read tcp 192.168.127.2:4
 - 本次没有修改系统目录、没有重启服务、没有改权限；仅新增 `/userdata/vbot/init.sh` 与日志。
 - 回滚自启：删除 `init.sh` 中 `# BEGIN vbot-tailscale ... # END vbot-tailscale` 标记块（只影响下次开机）。
 - 停止当前实例：`kill <tailscaled pid>` 或 `tailscale --socket=... down`；状态保留，下次启动自动恢复登录。
-- 未开启 Funnel，未公开端口；Tailscale 仅 tailnet 内可见。
+- 未开启 Funnel；Tailscale 仅 tailnet 内可见；chisel 的反向出口只在 VPS `127.0.0.1:26191`，只对 VPS 本机与经 `ProxyJump` 的本机 SSH 可见。
+- 回滚 chisel：VPS 删除 chisel cron 行并 kill server；狗执行 `dog_chisel_tunnel.sh --remove` 并 kill client。
+- token 轮换：两端 `auth` 文件同时改写并重启两端进程即可；`server.key` 变更后需在两端 `fingerprint` 同步更新。

@@ -7,21 +7,22 @@
 
 | 项 | 结果 |
 | --- | --- |
-| 节点 | `vbot-bighead 100.102.146.74`，Mac 侧 `tailscale ping` 经 DERP(cn-bj) 52–64 ms |
-| 直连 | Mac `ssh vbot@100.102.146.74` 成功（userspace-networking 支持入站），**不再需要 ProxyJump** |
+| 节点 | `vbot-bighead <TAILNET_IP>`，Mac 侧 `tailscale ping` 经 DERP(cn-bj) 52–64 ms |
+| 直连 | Mac `ssh vbot@<TAILNET_IP>` 成功（userspace-networking 支持入站），**不再需要 ProxyJump** |
 | 旧安装 | `/userdata/vbot/apps/tailscale/`（1.104.7）仍在，**并非被删**；只是重启后没启动 |
 | 自启 | 新建 `/userdata/vbot/init.sh`，标记块调用已有 `apps/tailscale/start.sh`；重复执行只保留 1 个实例（flock 生效） |
 | 设备 DNS | 设备上 `pkgs.tailscale.com` 解析失败，安装包需在电脑下载后用 `--from-file` 传入 |
-| 4G | 尚未单网验证（设备当前经店内网络出网） |
-| 待办 | 一次正常重启验证自启；4G 单网测试（需现场授权） |
+| 4G | **境内可达、境外封锁**：百度 200，`controlplane.tailscale.com`/`ifconfig.me` 全超时 → Tailscale 在 4G 上不可用（详见 1.5） |
+| VPS 中转 | **chisel 反向隧道已落地**：狗 `127.0.0.1:22` → VPS `127.0.0.1:26191`，Mac 经 `ProxyJump` 直连，`vbot doctor/status` 通过（详见 1.7） |
+| 待办 | 一次正常重启验证自启；4G 单网下 chisel 可用性（需现场授权） |
 
 ## 1. 历史现状（2026-12-04 早些时候，设备关机时）
 
 | 检查 | 结果 |
 | --- | --- |
-| Tailscale 节点 `vbot-bighead`（100.102.146.74） | 当时 offline，最后在线约 3 天前（12-01） |
-| 店内局域网 192.168.31.73 | 当时 ping 不通、ARP `INCOMPLETE`、SSH `No route to host`（开机后同一地址恢复） |
-| 店内跳板机 `xgx-MS-7B89` | 可用：`xgx@100.106.242.50`、Ubuntu 22.04、192.168.31.197、tailnet 在线、IPv4 出网 200 |
+| Tailscale 节点 `vbot-bighead`（<TAILNET_IP>） | 当时 offline，最后在线约 3 天前（12-01） |
+| 店内局域网 <DEVICE_LAN_IP> | 当时 ping 不通、ARP `INCOMPLETE`、SSH `No route to host`（开机后同一地址恢复） |
+| 店内跳板机 `<jump-host>` | 可用：`<jumpuser>@<JUMP_TAILNET_IP>`、Ubuntu 22.04、<JUMP_LAN_IP>、tailnet 在线、IPv4 出网 200 |
 | 跳板机 IPv6 | 有 CERNET 公网 v6 地址，但 v6 出网实测不通（ping6/curl -6 均失败） |
 
 结论：当时设备处于关机/断电状态。按仓库规约未做网段扫描，因此不能排除"换 Wi-Fi 或只用 4G"的情况。
@@ -38,7 +39,7 @@
 | DNS（`getent hosts www.baidu.com`） | ok |
 | `curl https://www.baidu.com` | **200** |
 | 经 tinyproxy（127.0.0.1:8888）CONNECT | **200** |
-| 外联 TCP | 仍在：`152.136.121.153:26101`（腾讯云，疑似厂商云通道）、`192.200.0.116:443`（`controlplane.tailscale.com` 的解析地址） |
+| 外联 TCP | 仍在：`<VPS_IP>:26101`（腾讯云，疑似厂商云通道）、`192.200.0.116:443`（`controlplane.tailscale.com` 的解析地址） |
 | `tailscale ping` 对端 | 全部 `no reply`；Wi-Fi 恢复后立即 pong |
 
 tailscaled 日志给出了原因：`control: lite map update error ... read tcp 192.168.127.2:46740->192.200.0.116:443: read: connection reset by peer`，随后对大量 DERP 节点做探测，但始终没能重新建立可用路径；Wi-Fi 回来后 ~10 秒恢复。
@@ -51,7 +52,7 @@ tailscaled 日志给出了原因：`control: lite map update error ... read tcp 
 | `https://controlplane.tailscale.com/health` | 404（可达） | **000（超时）** |
 | `https://login.tailscale.com` | 302（可达） | **000** |
 | `https://ifconfig.me` / `api.ipify.org`（境外） | 200 / 000 | **000 / 000** |
-| `152.136.121.153:443`（境内 VPS/厂商云） | open | **open** |
+| `<VPS_IP>:443`（境内 VPS/厂商云） | open | **open** |
 | `tailscaled netcheck` | - | **`UDP: false`、`IPv4: (no addr found)`、`Nearest DERP: unknown`** |
 
 **结论（已修正）**：
@@ -64,7 +65,7 @@ tailscaled 日志给出了原因：`control: lite map update error ... read tcp 
 ## 1.6 落地：看门狗 + 现成 DERP
 
 - **DERP 不用自建**：该 tailnet 已有自建 DERP 区 `cn-bj`（`netcheck` 报 `cn-bj: 8.5ms (Beijing Self-Hosted)`），
-  且有一个中继节点 `100.127.233.70`（`derp-relay`，ping 7 ms 直连）。需要时它会自动生效。
+  且有一个中继节点 `<DERP_PEER_IP>`（`derp-relay`，ping 7 ms 直连）。需要时它会自动生效。
 - **看门狗**（已实装）：`tools/remote-access/dog_tailscale_watchdog.sh`，在设备上轮询
   `tailscale ping` 到默认对端（`--interval 20 --failures 2 --cooldown 120`，检查约 40 s 触发），
   重启后 `--grace` 宽限并重试复查；**重启前先探测控制面**（`curl controlplane.tailscale.com/health`），
@@ -72,8 +73,32 @@ tailscaled 日志给出了原因：`control: lite map update error ... read tcp 
   已写入 `/userdata/vbot/init.sh` 自启块，日志 `apps/tailscale/logs/watchdog.log`，状态 `--status`。
 - 真实重启演练通过（tailscaled pid 更换、tailnet 约 5 秒恢复、日志与 `--status` 一致）；10:50 那次失败已定位为
   **重启锁 fd 被子进程继承**（`restart skipped: restart lock busy`），已用 `8>&- 9>&-` 关闭并显式 `flock -u 8` 修复。
-- **4G 场景的替代路径**（Tailscale 无效时）：境内可达的自备 VPS 上做反向隧道（autossh `-R` 或 frp），
-  或给狗配独立 4G CPE/手机热点（普通 SIM，可通境外），或在 4G 窗口内走厂商云（私有协议，不可脚本化）。
+- **4G 场景的替代路径**（Tailscale 无效）：已选境内自备 VPS 的 chisel 反向隧道（见 1.7，已落地）；
+  备选是给狗配独立 4G CPE/手机热点（普通 SIM，可通境外），或继续只走 Wi-Fi。厂商云是私有协议，不可脚本化。
+
+## 1.7 落地：VPS 反向中转（chisel，2026-12-04）
+
+**为什么不是 `ssh -R`**：这台 VPS 的 sshd 只允许 local forwarding（`AllowTcpForwarding local`），
+狗上执行 `ssh -R` 会得到 `Remote: Server has disabled port forwarding.`；`ProxyJump`/`-W` 仍可用。
+chisel 走 WebSocket，不受 sshd forwarding 限制，且自带 SSH 层加密与 `--fingerprint` 固定服务端身份。
+
+```text
+ 狗(任意上行) --ws--> VPS:26190 (chisel server --reverse)
+                         └─ 127.0.0.1:26191  ← 隧道内：狗的 22 端口
+ Mac --ssh -J <vps-user>@<VPS_IP> -p 26191 vbot@127.0.0.1
+     （或 vbotkit: --host vbot@127.0.0.1 --ssh-port 26191 --ssh-option ProxyJump=<vps-user>@<VPS_IP>）
+```
+
+- 端口：VPS 防火墙已放行 26101–26191；chisel server 监听 `26190`，隧道出口只在 VPS 本机 `127.0.0.1:26191`，
+  **不暴露到公网**；`--auth user:token` + 24 位随机 token（两端 `auth` 文件 600 权限，token 不进 Git）。
+- 身份固定：VPS 生成 `server.key`，chisel 打印 fingerprint；狗端 `--fingerprint` 固定后拒绝冒充服务端。
+- 自启：VPS `crontab @reboot` 跑 `~/apps/chisel/server.sh`（loop+flock+日志轮转）；狗 `/userdata/vbot/init.sh`
+  标记块跑 `apps/chisel/start.sh`（同样 loop+flock，崩溃 5 秒重试）。
+- 已验证（Wi-Fi 上行）：SSH 经隧道可用、`vbot doctor` 42 能力、`vbot status` 正常；杀狗端 client 自动重连、
+  杀 VPS server 自动重启后隧道恢复；狗端 `ssh-keyscan` 与隧道内指纹一致，Mac `known_hosts` 已 pin
+  `[127.0.0.1]:26191`（不关主机密钥校验）。
+- 未验证：4G 上行下 chisel 的可用性与长连接保持（预期可行：VPS 为境内主机，4G 实测 26101/26143 等端口可达）。
+- 脚本：`tools/remote-access/vps_chisel_server.sh`（VPS 侧）、`tools/remote-access/dog_chisel_tunnel.sh`（狗侧）。
 
 ## 2. 厂商 4G 的真实边界
 
@@ -91,19 +116,19 @@ tailscaled 日志给出了原因：`control: lite map update error ... read tcp 
 
 | 方案 | 机制 | 前提 | 评价 |
 | --- | --- | --- | --- |
-| A. 狗上跑 Tailscale（推荐） | 用户态 `tailscaled --tun=userspace-networking`，无需 root/TUN；Wi-Fi 或 4G 均可上线 | 能 SSH 上去一次；能下载 ~38 MB；能打开一次登录 URL 确认 | 之后任何网络 `ssh vbot@<tailscale-ip>`；断电重启自动恢复（配自启后） |
-| B. 反向 SSH 隧道到公网 VPS | 狗 `ssh -R 127.0.0.1:2200:127.0.0.1:22 vps`，Mac 经 VPS 跳 | 一台可用的公网 VPS（如 `xzc-deploy` 47.122.108.88，但那是生产机，需明确同意）；狗上能登录 VPS 的密钥 | 不依赖 tailnet；多一跳，VPS 需常开 |
-| C. 店内跳板机 | 狗与跳板机同 Wi-Fi，跳板机在 tailnet | 狗在店里且连 Wi-Fi | 零改动，但不能覆盖 4G/户外 |
+| A. 狗上跑 Tailscale | 用户态 `tailscaled --tun=userspace-networking`，无需 root/TUN | 能 SSH 上去一次；能下载 ~38 MB；能打开一次登录 URL 确认 | **仅 Wi-Fi 可用**：4G 是境内白名单，连不到境外控制面；tailnet 内直连约 10 ms |
+| B. 境内 VPS + chisel 反向隧道（**已落地**） | 狗主动 ws 到 VPS:26190，隧道出口 VPS `127.0.0.1:26191` → 狗 22 | 一台境内 VPS（用户已提供，防火墙放行 26101–26191）、chisel 二进制 | 兼容 4G 白名单（只连境内 VPS）；Mac 经 `ProxyJump` 接入；需维护 token 与自启 |
+| C. 店内跳板机 | 狗与跳板机同 Wi-Fi，跳板机在 tailnet | 狗在店里且连 Wi-Fi | 零改动，仅应急；不覆盖 4G/户外 |
 
 ## 4. 执行计划（狗开机后）
 
-1. **确认在线**：跳板机上 `tools/remote-access/probe_jump.sh`（给定 IP/节点名，不扫段）。若 tailnet 直连已恢复，这一步可跳过，直接 `ssh vbot@100.102.146.74`。
+1. **确认在线**：跳板机上 `tools/remote-access/probe_jump.sh`（给定 IP/节点名，不扫段）。若 tailnet 直连已恢复，这一步可跳过，直接 `ssh vbot@<TAILNET_IP>`。
 2. **只读体检**：`dog_net_report.sh` 确认 `wwan0`/模组线索、出网、IPv6、`/userdata/vbot` 可写、`sudo` 可用性、现有 tailscale 状态。
 3. **判断 Tailscale 是否已存在**：
    - 已在 → 直接看 4G 下是否上线（关掉 Wi-Fi 只留 4G 测试，需授权）。
    - 没有 → 方案 A 安装 + 浏览器确认；或方案 B 反连 VPS。
-4. **加自启**（可选、需授权）：`dog_tailscale_autostart.sh --apply` 写入 `/userdata/vbot/init.sh`（先备份、标记块可移除）。
-5. **验证远程开发闭环**：Mac 断开与店里网络的一切关联（用手机热点），`ssh vbot@<tailscale-ip>`，跑 `vbot doctor` / `vbot status` / 拍照，确认端到端可用。
+4. **加自启**（可选、需授权）：`dog_tailscale_autostart.sh --install` 或 `dog_chisel_tunnel.sh --install` 写入 `/userdata/vbot/init.sh`（先备份、标记块可移除）。
+5. **验证远程开发闭环**：Wi-Fi 下 `ssh vbot@<TAILNET_IP>` 或 `ssh -J <vps-user>@<VPS_IP> -p 26191 vbot@127.0.0.1`，跑 `vbot doctor` / `vbot status`；4G 单网下验证 chisel 隧道（需现场授权）。
 6. **记录证据**：把命令、输出摘要、时间写进 `docs/verification/`，并区分"设备只读/设备写入/物理确认"。
 
 ## 5. 风险与回滚
@@ -116,7 +141,7 @@ tailscaled 日志给出了原因：`control: lite map update error ... read tcp 
 
 ## 6. 未决问题
 
-1. 狗的 4G 是否已激活、是否有可用流量（App 在线状态/4G 图标可确认）。
-2. 4G 下 Tailscale 能否自动重连（需实机断电重启验证）。
-3. 是否允许在 `xzc-deploy`（生产 VPS）上开反向隧道；若不允许，需要另备一台空 VPS。
+1. 4G 单网下 chisel 隧道是否可用、能否长期保持（需用户再关一次 Wi-Fi 或带到户外）。
+2. 整机重启后 `init.sh` 三块自启（tailscale / 看门狗 / chisel）是否都生效（需一次正常重启）。
+3. 4G 流量套餐额度与费用（App/厂商页面确认）。
 4. 设备 root/sudo 是否存在（EDU 权限更高，但脚本按无 root 设计，不依赖它）。

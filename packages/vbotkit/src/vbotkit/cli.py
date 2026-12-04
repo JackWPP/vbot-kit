@@ -38,6 +38,21 @@ def _log(message: str) -> None:
     sys.stderr.flush()
 
 
+def _collect_ssh_options(args: argparse.Namespace) -> Optional[List[str]]:
+    """把 --ssh-port / --ssh-option 转成 ssh 命令行参数（用于反向隧道/跳板）。
+
+    ``--ssh-port`` 换成 ``-p <port>``，``--ssh-option KEY=VALUE`` 换成 ``-o KEY=VALUE``；
+    两者都插在目标主机之前，因此 ProxyJump 等选项只影响本次连接。
+    """
+    options: List[str] = []
+    port = getattr(args, "ssh_port", None)
+    if port:
+        options += ["-p", str(port)]
+    for item in getattr(args, "ssh_option", None) or []:
+        options += ["-o", item]
+    return options or None
+
+
 def _open_session(args: argparse.Namespace, *, require: Optional[str] = None) -> Session:
     from . import connect
 
@@ -46,6 +61,7 @@ def _open_session(args: argparse.Namespace, *, require: Optional[str] = None) ->
         local_agent=args.local_agent,
         allow_password=args.allow_password,
         identity_file=args.identity,
+        ssh_options=_collect_ssh_options(args),
         call_timeout=args.call_timeout,
         handshake_timeout=args.handshake_timeout,
         allow_write=args.allow_write,
@@ -868,6 +884,14 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--allow-write", action="store_true", help="允许 L2 设备写入/交互能力")
     parser.add_argument("--confirm-motion", action="store_true", help="确认已满足 L3 运动安全前置")
     parser.add_argument("--identity", default=None, help="SSH 私钥路径")
+    parser.add_argument("--ssh-port", type=int, default=None, help="SSH 端口（配合反向隧道/跳板机时使用）")
+    parser.add_argument(
+        "--ssh-option",
+        action="append",
+        default=None,
+        metavar="KEY=VALUE",
+        help="额外 ssh -o 选项，可重复，例如 ProxyJump=user@vps",
+    )
     parser.add_argument("--allow-password", action="store_true", help="允许 ssh 交互输入密码（默认 BatchMode）")
     parser.add_argument("--call-timeout", type=float, default=5.0, help="单次调用超时（秒）")
     parser.add_argument("--handshake-timeout", type=float, default=25.0, help="握手超时（秒）")

@@ -167,3 +167,48 @@ class ReasoningGateTests(unittest.TestCase):
     def test_goto_requires_authorization(self):
         completed = support.run_cli("--local-agent", "--allow-write", "goto", "--x", "1", "--y", "0")
         self.assertEqual(completed.returncode, 10, completed.stderr)
+
+
+class SshTunnelOptionTests(unittest.TestCase):
+    """反向隧道/跳板场景：--ssh-port 与 --ssh-option 必须进入 ssh 参数。"""
+
+    def test_collect_ssh_options_builds_port_and_option_flags(self):
+        import argparse
+        import os
+        import sys
+
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
+        from vbotkit.cli import _collect_ssh_options
+
+        args = argparse.Namespace(
+            ssh_port=26191,
+            ssh_option=["ProxyJump=wppjkw@203.0.113.10", "ServerAliveInterval=5"],
+        )
+        self.assertEqual(
+            _collect_ssh_options(args),
+            ["-p", "26191", "-o", "ProxyJump=wppjkw@203.0.113.10", "-o", "ServerAliveInterval=5"],
+        )
+
+    def test_collect_ssh_options_returns_none_without_flags(self):
+        import argparse
+        import os
+        import sys
+
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
+        from vbotkit.cli import _collect_ssh_options
+
+        self.assertIsNone(_collect_ssh_options(argparse.Namespace(ssh_port=None, ssh_option=None)))
+
+    def test_cli_accepts_tunnel_flags(self):
+        completed = support.run_cli(
+            "--local-agent",
+            "--ssh-port",
+            "26191",
+            "--ssh-option",
+            "ProxyJump=user@vps.example",
+            "--json",
+            "ping",
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        payload = support.parse_json_stdout(completed)
+        self.assertTrue(payload["ok"])

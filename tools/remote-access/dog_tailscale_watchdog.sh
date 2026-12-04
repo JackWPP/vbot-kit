@@ -16,7 +16,7 @@
 #   --remove          remove the init.sh block (leaves log and script)
 #
 # Options: --interval N (30) --failures N (3) --cooldown N (300)
-#          --peer IP (repeatable; default: 100.127.233.70 derp-relay, 100.106.242.50 xgx)
+#          --peer IP (repeatable; required unless --status: 至少给一个 tailnet 内可探活的对端)
 set -u
 
 APP_DIR=${VBOT_TS_APP_DIR:-/userdata/vbot/apps/tailscale}
@@ -26,11 +26,11 @@ LOG_FILE="$APP_DIR/logs/watchdog.log"
 LOCK_FILE="$APP_DIR/run/watchdog.lock"
 MARK_BEGIN="# BEGIN vbot-tailscale-watchdog"
 MARK_END="# END vbot-tailscale-watchdog"
-DEFAULT_PEERS="100.127.233.70 100.106.242.50"
+DEFAULT_PEERS=""
 
 MODE=""
 DO_RESTART=0
-PEERS="$DEFAULT_PEERS"
+PEERS=""
 INTERVAL=30
 FAILURES=3
 COOLDOWN=300
@@ -254,6 +254,11 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
+
+if [ -z "$PEERS" ] && [ "$MODE" != "status" ]; then
+    say "--peer 必填：给至少一个 tailnet 内可探活的对端 IP（如 DERP 中继或跳板机）" >&2
+    exit 2
+fi
 
 TS_BIN=$(find_ts_bin || true)
 

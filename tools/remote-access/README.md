@@ -2,8 +2,9 @@
 
 目标：让机器狗在**任意网络**（店里 Wi-Fi 或自带 4G）下都能从外部安全接入，实现"人不在店里也能开发"。
 
-> 现状（2026-12-04）：Tailscale 已在实机恢复，tailnet 直连 SSH 可用，开机自启写入 `init.sh`；
-> 网络切换看门狗已安装并完成一次真实重启演练。4G 实测有通用出网，Wi-Fi⇄4G 切换时 tailscaled 需看门狗兜底。
+> 现状（2026-12-04）：**Wi-Fi 下走 Tailscale 直连；4G 是境内白名单（连不到 Tailscale 境外控制面），
+> 改用自备境内 VPS 的 chisel 反向隧道，Mac 经 `ProxyJump` 接入，`vbotkit` 已验证可用。**
+> 开机自启（tailscale / 看门狗 / chisel）均写入 `/userdata/vbot/init.sh`，尚未做整机重启验证；4G 单网下的 chisel 待验证。
 > 证据见 [验证记录](../../docs/verification/2026-12-04-remote-access.md)。
 
 ## 本机现状（这台设备）
@@ -11,7 +12,7 @@
 - 已有安装：`/userdata/vbot/apps/tailscale/`（`tailscale_1.104.7_arm64/` + `start.sh` + `tailscaled.state` + `logs/`），**不要重新下载覆盖**；重启后它不会自己启动，用 `start.sh` 拉起。
 - 已创建 `/userdata/vbot/init.sh`：标记块调用上面的 `start.sh`，实现开机自启（删标记块即回滚）。
 - 直连：`ssh vbot@<TAILNET_IP>`（Mac 在 tailnet 内；直连约 10 ms，走 DERP 约 50–60 ms）。
-- tailnet 已自带自建 DERP（`netcheck` 报 `cn-bj: 8.5ms (Beijing Self-Hosted)`，中继节点 `100.127.233.70 derp-relay`），**不需要再自建**。
+- tailnet 已自带自建 DERP（`netcheck` 报 `cn-bj: 8.5ms (Beijing Self-Hosted)`，中继节点 `<DERP_PEER_IP> derp-relay`），**不需要再自建**。
 - 设备侧 `pkgs.tailscale.com` DNS 解析失败 → 需要重装/升级时在电脑下载后 `scp` 过去，用 `--from-file` 安装。
 
 ## 脚本
@@ -22,14 +23,16 @@
 | `dog_net_report.sh` | 机器狗 | 只读体检：接口、默认路由、出网、IPv6、模组线索、ssh 服务、可写目录、tailscale 现状、sudo | L1 |
 | `dog_tailscale_up.sh` | 机器狗 | 用户态、非 root 安装并启动 Tailscale（`--tun=userspace-networking`），打印登录 URL | L2 |
 | `dog_tailscale_autostart.sh` | 机器狗 | 写 `/userdata/vbot/apps/tailscale/start.sh` + 往 `init.sh` 追加标记块，实现开机自启 | L2 |
-| `dog_autossh_tunnel.sh` | 机器狗 | 备选：反向 SSH 隧道到公网 VPS（不依赖 Tailscale） | L2 |
+| `dog_autossh_tunnel.sh` | 机器狗 | 备选：反向 SSH 隧道到公网 VPS（`ssh -R`；sshd 若禁 remote forwarding 会失败，改用 chisel） | L2 |
+| `vps_chisel_server.sh` | 境内 VPS | chisel 中转服务：`--keygen` 生成密钥并打印 fingerprint、`--install-cron` 装 `@reboot` 自启、`--status/--stop` | L2（VPS 上） |
+| `dog_chisel_tunnel.sh` | 机器狗 | chisel 客户端：反连 VPS:26190，把狗 22 暴露为 VPS 的 `127.0.0.1:26191`；`--install` 写自启块 | L2 |
 | `dog_tailscale_watchdog.sh` | 机器狗 | 网络切换看门狗：连续 N 次 `tailscale ping` 失败即重启 tailscaled，带冷却防抖；可写 `init.sh` 自启 | L2（重启本机进程） |
 
 ## 典型顺序（狗开机、能 SSH 之后）
 
 ```bash
 # 0) 本机 → 跳板机 → 狗
-ssh xgx@<JUMP_HOST>                       # 跳板机
+ssh <jumpuser>@<JUMP_HOST>                       # 跳板机
 ssh vbot@<DOG_IP>                         # 店内 Wi-Fi 时用 App 显示的 IP
 
 # 1) 只读体检，确认 4G / IPv6 / 可写目录 / 权限
@@ -81,8 +84,44 @@ sh /userdata/vbot/apps/tailscale/watchdog.sh --remove
 ```
 
 - 参数：`--interval 30`（检查间隔）、`--failures 3`（连续失败次数）、`--cooldown 300`（两次重启最小间隔）、
-  `--peer IP`（探活对端，默认 `100.127.233.70 100.106.242.50`）。
+  `--peer IP`（探活对端，**必填**：给 tailnet 内可 ping 通的对端，如 DERP 中继或跳板机）。
+- 控制面门：重启前先探测 `https://controlplane.tailscale.com/health`；返回 000（4G 白名单链路）时**跳过重启**并记日志，
+  因为这种网络下重启 tailscaled 无效，等 Wi-Fi 回来它会自愈。
 - 重启动作：杀掉本目录下的 tailscaled → 等退出 → 用 `start.sh` 重新拉起 → 等 socket 就绪 → 复查健康。
 - 日志：`/userdata/vbot/apps/tailscale/logs/watchdog.log`（>512 KB 自动轮转一份 `.1`）。
 - 重启演练：2026-12-04 10:39 用不可达 peer 触发，tailscaled 从 pid 793413 换成 1250053，
   tailnet 约 5 秒恢复，两个真实 peer 均 pong。
+
+## VPS 反向中转（chisel，已验证）
+
+4G 是境内白名单：百度通，但 Tailscale 控制面（境外 `192.200.0.x`）不可达，Tailscale 在 4G 上不可能工作。
+因此用**自备境内 VPS** 做中转：狗主动连 VPS（境内可达），Mac 通过 VPS 跳进来。
+
+```text
+ 狗 --ws--> VPS:26190 (chisel server --reverse)
+                  └─ 127.0.0.1:26191  ← 隧道内：狗的 22 端口
+ Mac --ssh -J <vps-user>@<VPS_IP> -p 26191 vbot@127.0.0.1
+```
+
+为什么不用 `ssh -R`：这台 VPS 的 sshd 设了 `AllowTcpForwarding local`，remote forwarding 被禁；
+chisel 走 WebSocket，不受限，且自带 SSH 层加密 + `--fingerprint` 固定服务端身份。
+
+```bash
+# 1) VPS：生成密钥，记下 fingerprint；把 chisel linux-amd64 放到 ~/apps/chisel/chisel
+./vps_chisel_server.sh --keygen --port 26190
+# 2) VPS：写入 auth（vbot:<token>）并装 @reboot 自启
+./vps_chisel_server.sh --port 26190 --auth vbot:<TOKEN> --install-cron
+
+# 3) 狗：把 chisel linux-arm64 放到 /userdata/vbot/apps/chisel/chisel，然后
+./dog_chisel_tunnel.sh --vps <VPS_IP> --fingerprint <FPR> --auth vbot:<TOKEN> --install
+
+# 4) Mac：验证
+ssh -J <vps-user>@<VPS_IP> -p 26191 vbot@127.0.0.1 'whoami; hostname'
+vbot --host vbot@127.0.0.1 --ssh-port 26191      --ssh-option ProxyJump=<vps-user>@<VPS_IP> --identity ~/.ssh/id_ed25519 doctor
+```
+
+- 安全：隧道出口只绑 VPS `127.0.0.1`；token 存两端 600 权限文件、不进 Git；`--fingerprint` 固定服务端身份；
+  Mac 侧 `known_hosts` pin `[127.0.0.1]:26191`（不关主机密钥校验）。
+- 韧性：两端都是 loop+flock 守护（崩溃 5 秒重试、日志 512 KB 轮转）；杀任一端进程会自动恢复。
+- 已验证（Wi-Fi 上行）：SSH / `vbot doctor` / `vbot status` 全通；杀 client、杀 server 后隧道自动恢复。
+- 待验证：4G 单网下的 chisel 可用性与长连接保持。

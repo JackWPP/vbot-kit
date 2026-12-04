@@ -3,8 +3,8 @@
 # 只做有界探测：给定候选地址的 ping/ARP/SSH + Tailscale 节点状态，不做网段扫描。
 #
 # 用法：
-#   ./probe_jump.sh                      # 用默认候选 192.168.31.73 + tailnet 节点名
-#   ./probe_jump.sh --ip 192.168.31.73   # 指定候选地址（可重复）
+#   ./probe_jump.sh                      # 用默认候选 <DEVICE_LAN_IP> + tailnet 节点名
+#   ./probe_jump.sh --ip <DEVICE_LAN_IP>   # 指定候选地址（可重复）
 #   ./probe_jump.sh --peer vbot-bighead  # 指定 Tailscale 节点名（可重复）
 #   ./probe_jump.sh --json               # 机器可读输出
 #
@@ -25,7 +25,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-[ "${#IPS[@]}" -gt 0 ] || IPS=("192.168.31.73")
+[ "${#IPS[@]}" -gt 0 ] || IPS=("<DEVICE_LAN_IP>")
 [ "${#PEERS[@]}" -gt 0 ] || PEERS=("vbot-bighead")
 
 TS_STATUS=""

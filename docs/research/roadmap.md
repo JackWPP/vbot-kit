@@ -121,10 +121,13 @@
 ### P6 远程接入（2026-12-04 实机恢复 Tailscale）
 
 - 目标：人不在店里也能通过 4G / 任意网络 SSH 到设备开发。
-- 现状：设备已有 userspace Tailscale 1.104.7（`/userdata/vbot/apps/tailscale/`），重启后不会自启；
-  2026-12-04 已手动拉起并写入 `/userdata/vbot/init.sh` 自启标记块，Mac 可直连 `100.102.146.74`。
-- 工具与步骤：`tools/remote-access/`（probe / 体检 / 安装 / 自启 / autossh 备选）。
-- 待验证：一次正常重启后的自启；DERP 与直连质量。
+- 现状（2026-12-04）：
+  - **Wi-Fi**：userspace Tailscale 1.104.7 + 看门狗已装自启，Mac 直连 `<TAILNET_IP>`；直连约 10 ms。
+  - **4G**：实测为境内白名单（百度通、境外全超时），Tailscale 控制面不可达 → 改用自备境内 VPS 的
+    **chisel 反向隧道**（VPS `127.0.0.1:26191` → 狗 22），Mac 经 `ProxyJump` 接入；`vbot doctor/status` 已验证，
+    两端均 loop+flock 自启、崩溃自动恢复。
+- 工具与步骤：`tools/remote-access/`（probe / 体检 / tailscale / 看门狗 / chisel server+client / autossh 备选）。
+- 待验证：4G 单网下 chisel 的可用性与长连接；整机重启后三个自启块是否都生效。
 - 已实测（2026-12-04，三次对照）：店内 Wi-Fi 上 Tailscale 直连、自启与看门狗均打通；**内置 4G 是境内可达、
   境外封锁的白名单卡**——境内站点 200、境外控制面（`controlplane.tailscale.com`）超时，`netcheck` 报
   `UDP: false`/`no addr found`，因此 4G 上 Tailscale 无法工作（重启 tailscaled 无效，看门狗已加"控制面不可达

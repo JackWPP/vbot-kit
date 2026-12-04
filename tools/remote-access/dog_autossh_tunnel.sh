@@ -14,7 +14,7 @@
 #   ./dog_autossh_tunnel.sh --remove                                                 # 移除自启标记块
 #
 # 之后在 Mac 上：
-#   ssh -J xgx@<VPS> -p 2200 vbot@127.0.0.1
+#   ssh -J <jumpuser>@<VPS> -p 2200 vbot@127.0.0.1
 # 或在 VPS 上：ssh -p 2200 vbot@127.0.0.1
 #
 # 退出码：0 = 成功；1 = 前置条件不满足；2 = 参数错误。
@@ -146,5 +146,5 @@ fi
 sh -n "$INIT" || { echo "init.sh 语法检查失败，请从备份恢复" >&2; exit 1; }
 
 echo "已写入自启标记块。"
-echo "在 Mac 上连接：ssh -J xgx@<VPS> -p $PORT vbot@127.0.0.1"
+echo "在 Mac 上连接：ssh -J <jumpuser>@<VPS> -p $PORT vbot@127.0.0.1"
 echo "提示（可选）：在 VPS 的 ~/.ssh/config 添加上跳板条目，避免每次都写 -J。"

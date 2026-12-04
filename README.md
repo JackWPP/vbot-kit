@@ -177,7 +177,7 @@ with connect("vbot@192.168.126.2", allow_write=True) as session:
 | P3 | 建图 / 定位 | ✅ 实机打通 |
 | P4 | 户外工厂巡检 | 🚧 脚手架就绪，导航链路待解 |
 | P5 | 端侧智能（S100 BPU）与视觉跟踪融合 | 🔬 调研中 |
-| P6 | 远程接入（4G / Tailscale / 反向隧道） | ✅ tailnet 直连实机打通，自启已装（重启验证待做） |
+| P6 | 远程接入（4G / Tailscale / chisel 反向隧道） | ✅ Wi-Fi 双路径可用（tailnet 直连 + 境内 VPS chisel），自启已装；4G 单网待验证 |
 
 详见 [docs/research/roadmap.md](docs/research/roadmap.md)。
 

@@ -70,7 +70,7 @@
 │   └── README.md                     # 安装、授权模型、快速开始
 ├── tools/                            # 跨应用工具
 │   ├── vbotkit/                      # 接口目录生成等开发工具
-│   └── remote-access/                # 远程接入脚本（jump host / tailscale / 看门狗 / 反向隧道）
+│   └── remote-access/                # 远程接入脚本（jump host / tailscale / 看门狗 / chisel 反向隧道）
 └── vbot-quickstart/                  # 已有电脑端命令行与浏览器遥控器
     ├── vbot_demo.py                  # SSH、记录协议、CLI、照片、电量与运动命令
     ├── vbot_teleop.py                # 本机浏览器遥控、图传、RCP 预设
