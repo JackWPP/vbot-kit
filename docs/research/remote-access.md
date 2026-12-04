@@ -49,12 +49,15 @@ tailscaled 日志给出了原因：`control: lite map update error ... read tcp 
 - Wi-Fi ⇄ 4G 切换时，Tailscale 的持久控制连接被 RST、P2P 打洞失败、DERP 恢复慢，造成约 1.5 分钟的 tailnet 中断——这是客户端行为问题，不是网络不可用。
 - 未测：4G 下 22 端口的放行情况与长连接保持性（缺一次窗口）；4G 套餐的流量配额/限速。
 
-## 1.6 借道与增强方案（按优先级）
+## 1.6 落地：看门狗 + 现成 DERP
 
-1. **网络切换看门狗**：`tailscale ping` 连续失败 > 60 s（或 NetworkManager 事件后）重启 tailscaled；设备上已有 `start.sh`，改动很小，可放进自启块。
-2. **自建 DERP**：把中继放在自己的 VPS，切换后恢复更快，也不依赖公共 DERP 质量（与厂商云无关）。
-3. **autossh / frp 反向隧道**：走自己的 VPS，路径确定性高，作为 Tailscale 的兜底；长连接需 keepalive（`ServerAliveInterval=15`）。
-4. **4G CPE / 手机热点**：只在需要多设备共享、或模组策略确实不可控时再考虑，目前看不是必需。
+- **DERP 不用自建**：该 tailnet 已有自建 DERP 区 `cn-bj`（`netcheck` 报 `cn-bj: 8.5ms (Beijing Self-Hosted)`），
+  且有一个中继节点 `100.127.233.70`（`derp-relay`，ping 7 ms 直连）。需要时它会自动生效。
+- **看门狗**（已实装）：`tools/remote-access/dog_tailscale_watchdog.sh`，在设备上轮询
+  `tailscale ping` 到默认对端，连续 3 次失败（间隔 30 s）就重启 tailscaled，冷却 300 s 防抖；
+  已写入 `/userdata/vbot/init.sh` 自启块，日志在 `apps/tailscale/logs/watchdog.log`。
+- 真实重启演练通过（tailscaled pid 更换、tailnet 约 5 秒恢复、日志与 `--status` 一致）。
+- 备选仍是 autossh/frp 反向隧道；目前 Tailscale + 看门狗已够用，暂不引入。
 
 ## 2. 厂商 4G 的真实边界
 

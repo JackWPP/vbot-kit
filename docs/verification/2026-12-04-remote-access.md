@@ -64,10 +64,23 @@ tailscaled 日志：`control: lite map update error ... read tcp 192.168.127.2:4
 
 **结论修正**：4G 有通用出网（百度 200、tinyproxy CONNECT 200）；上次"设备无互联网"的判断不成立，失联是 Tailscale 在 Wi-Fi→4G 切换时未及时重连。未测：22 端口放行、长连接保持、流量配额。
 
+### 3.7 看门狗脚本（L2，已实装并演练）
+
+| 项 | 结果 |
+| --- | --- |
+| 部署 | `tools/remote-access/dog_tailscale_watchdog.sh` → `/userdata/vbot/apps/tailscale/watchdog.sh`（256 行，`sh -n`/`bash -n` 通过） |
+| `--status` | 识别 tailscaled pid、socket、BackendState=Running，两个 peer（`100.127.233.70`、`100.106.242.50`）均 `pong` |
+| `--once` | 健康时退出码 0 |
+| `--install` | 往 `/userdata/vbot/init.sh` 追加标记块（先备份 `init.sh.bak-*`），重复执行不重复追加（1 个块） |
+| 重启演练 | 用不可达 peer `100.99.99.99` 触发：日志 `restarting tailscaled` → tailscaled pid `793413` → `1250053`，tailnet 约 5 秒恢复，`run/last-restart` 已写入 |
+| 防抖 | 演练后 300 s 冷却内再次触发会被 `cooldown` 跳过（重启锁 `run/restart.lock` 防并发） |
+| 守护进程 | `--daemon` 运行中，flock 保证单实例；日志显示 `watchdog started (interval=30s failures=3 cooldown=300s peers=...)` |
+
 ## 4. 未验证 / 待办
 
 - **重启后自启**：未重启设备，`init.sh` 是否被系统调用尚待一次正常重启验证。
-- **独立 4G 上行**：用随身 4G CPE 或手机热点给狗提供 Wi-Fi 后的 tailnet 表现（未测）。
+- **4G 下 22 端口/长连接**：未测（用户未再开窗口）；决定是否需要 autossh 兜底。
+- **重启后自启**：`init.sh` 已含 tailscale 与 watchdog 两个标记块，尚未做一次整机重启验证。
 - `device.info` 在设备重负载下的 5s 超时：考虑放宽该能力的默认超时，或在文档中提示。
 - Mac 与设备间当前走 DERP；若现场 NAT 允许，后续可观察是否升级为 direct。
 
