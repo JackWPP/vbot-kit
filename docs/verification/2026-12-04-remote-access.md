@@ -123,12 +123,30 @@ tailscaled 日志：`control: lite map update error ... read tcp 192.168.127.2:4
 | 清理 | VPS `authorized_keys` 删除实验用 `restrict,permitlisten=…` 条目（10→9 条，只剩既有 9 条 + Mac 公钥）；狗删除未用的 `~/.ssh/vbot_tunnel_ed25519*` |
 | 隐私 | 文档与脚本中的真实地址统一替换为 `<VPS_IP>`/`<TAILNET_IP>`/`<JUMP_TAILNET_IP>` 等占位符；token 只存两端 600 权限文件，不进 Git |
 
+### 3.11 4G 单网下的 chisel 与端口矩阵（L2/L1，2026-12-04 13:00–13:12）
+
+目的：验证"内置 4G 能否承载自建隧道"。方法：狗端 `start.sh` 三个候选路径轮换（`https://<VPS_IP>/vbot-tunnel/`、`http://<DOMAIN>/vbot-tunnel/`、`http://<VPS_IP>:26190`），并由 `/tmp/4g_matrix.sh` 每 11 秒记录出口 IP、百度、80/443/26101/26102/26143/26190/26191 的 TCP 连通性。
+
+| 观测 | Wi-Fi | 4G |
+| --- | --- | --- |
+| 出口 IP（`myip.ipip.net`） | `124.126.96.244` | 取不到（超时） |
+| `https://www.baidu.com` | 200 | 200 |
+| chisel → 443 | `Connected (Latency 7.7ms)` | `read tcp …:443: i/o timeout` ×3 |
+| chisel → 80 | 302 腾讯云未备案拦截 | `read tcp …:80: i/o timeout` |
+| chisel → 26190 | `Connected` | `read tcp …:26190: i/o timeout` |
+| VPS 侧 | 正常 `session#N` | 只看到 `ESTAB`（`111.55.73.157:57670`），无握手、无 session |
+| `/dev/tcp` 探测 | open | "open"（透明代理假象，数据不流动） |
+
+结论：**4G 是服务白名单 + 任意 IP 数据黑洞**；自建隧道在 4G 上不可用，客户端重试无效（每 15 秒轮换一次全部失败）。设备端 `logs/client.log` 把三种失败统一记为 `i/o timeout`，与"拒绝"可区分。
+
+附：看门狗已改为 **v3 策略**——只在出口 IP 变化（或从"取不到"回落为"取得到"）时重启客户端；4G 这种受限上行不再反复重启（旧版每 75 秒重启一次，属无谓动作）。新逻辑部署于 `/userdata/vbot/apps/chisel/netwatch.sh`，日志 `logs/netwatch.log`。
+
 ## 4. 未验证 / 待办
 
 - **整机重启后自启**：`init.sh` 已含 tailscale / watchdog / chisel 三个标记块，尚未做一次正常重启验证。
-- **4G 单网下 chisel**：未测（需用户再关一次 Wi-Fi 或带到户外）；预期可行（VPS 为境内主机，4G 实测 26101/26143 等端口可达）。
-- **4G 长连接保持**：未知；若掉线，靠 client 5 秒重试自愈，行为待观察。
-- **自建控制面（Headscale）**：未实施，暂不需要（chisel 已覆盖 4G 场景）。
+- **4G 单网下远程接入**：已验证 chisel/Tailscale 均不可用（见 3.11）；户外场景需独立 4G CPE/手机热点，待用户决定。
+- **4G 长连接保持**：不适用（隧道无法建立）。
+- **自建控制面（Headscale）**：未实施；即使实施也解决不了 4G 白名单（控制面流量同样被黑洞）。
 - `device.info` 在设备重负载下的 5s 超时：考虑放宽该能力的默认超时，或在文档中提示。
 - Mac 与设备间当前走 DERP；若现场 NAT 允许，后续可观察是否升级为 direct。
 

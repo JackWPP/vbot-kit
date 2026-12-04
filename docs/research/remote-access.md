@@ -12,7 +12,7 @@
 | 旧安装 | `/userdata/vbot/apps/tailscale/`（1.104.7）仍在，**并非被删**；只是重启后没启动 |
 | 自启 | 新建 `/userdata/vbot/init.sh`，标记块调用已有 `apps/tailscale/start.sh`；重复执行只保留 1 个实例（flock 生效） |
 | 设备 DNS | 设备上 `pkgs.tailscale.com` 解析失败，安装包需在电脑下载后用 `--from-file` 传入 |
-| 4G | **境内可达、境外封锁**：百度 200，`controlplane.tailscale.com`/`ifconfig.me` 全超时 → Tailscale 在 4G 上不可用（详见 1.5） |
+| 4G | **域名白名单，任意 IP 数据黑洞**：百度 200；`<VPS_IP>` 的 443/80/26190 在 SYN 层"可连"、数据层全部读超时 → Tailscale 与 chisel 在 4G 上均不可用（详见 1.5） |
 | VPS 中转 | **chisel 反向隧道已落地**：狗 `127.0.0.1:22` → VPS `127.0.0.1:26191`，Mac 经 `ProxyJump` 直连，`vbot doctor/status` 通过（详见 1.7） |
 | 待办 | 一次正常重启验证自启；4G 单网下 chisel 可用性（需现场授权） |
 
@@ -52,15 +52,28 @@ tailscaled 日志给出了原因：`control: lite map update error ... read tcp 
 | `https://controlplane.tailscale.com/health` | 404（可达） | **000（超时）** |
 | `https://login.tailscale.com` | 302（可达） | **000** |
 | `https://ifconfig.me` / `api.ipify.org`（境外） | 200 / 000 | **000 / 000** |
-| `<VPS_IP>:443`（境内 VPS/厂商云） | open | **open** |
+| `<VPS_IP>:443`（境内 VPS/厂商云） | open | **open（假象：运营商透明代理完成 SYN，数据不流动，见第四次实验）** |
 | `tailscaled netcheck` | - | **`UDP: false`、`IPv4: (no addr found)`、`Nearest DERP: unknown`** |
 
 **结论（已修正）**：
 
-- **内置 4G 是"境内可达、境外封锁"的白名单型物联网卡**：境内 HTTP(S)（baidu、境内 VPS）通，境外 IP（Tailscale 控制面 `192.200.0.x`、ifconfig.me、api.ipify.org）一律超时。
+- **内置 4G 是白名单型物联网卡**：放行的是厂商云/百度这类服务，而不是"境内任意 IP"；境外 IP（Tailscale 控制面 `192.200.0.x`、ifconfig.me、api.ipify.org）一律超时（详见第四次实验的端口级结论）。
 - Tailscale 的**控制面在境外**，4G 上连控制面都建不起来 → 拿不到 netmap → 自建 DERP（境内可达）也用不上；`netcheck` 的 `UDP: false`/`no addr found` 是同一原因的表象。**因此 Tailscale 在内置 4G 上不可能工作，重启 tailscaled 也无效**——这正是 10:50 那次"看门狗重启后仍连不上"的真实原因。
 - Wi-Fi 恢复后 tailscaled 可自愈（11:04 恢复 Running/5 peer 在线）；切换瞬间的 RST 只是表象，不是根因。
 - 未测：4G 下 22 端口的入站（CGNAT 本来就不可入站）与长连接保持性；4G 套餐的流量配额/限速。
+
+**第四次（13:06–13:10，chisel 客户端实测，端口级最终结论）**：关掉 Wi-Fi 只留 4G，chisel 客户端把三个候选路径依次重试，全部在数据方向超时：
+
+| 路径 | Wi-Fi 上 | 4G 上 |
+| --- | --- | --- |
+| `https://<VPS_IP>/vbot-tunnel/`（443） | `Connected (Latency 7.7ms)` | `read tcp …:443: i/o timeout`（3 次） |
+| `https://<DOMAIN>/vbot-tunnel/`（80） | 腾讯云未备案拦截（302 webblock） | `read tcp …:80: i/o timeout` |
+| `http://<VPS_IP>:26190` 直连 | `Connected` | `read tcp …:26190: i/o timeout` |
+| `https://www.baidu.com` | 200 | 200 |
+
+`/dev/tcp` 探测里出现的 `tcp 443: open` / `tcp 26190: open` 是**运营商透明代理造成的假象**：SYN/ACK 能完成、应用数据不流动（VPS 侧只看到 `ESTAB` 却永远等不到 chisel 握手）。设备日志（`logs/client.log`）把三种失败都记为 `i/o timeout`，而不是 connection refused/reset——这也是"黑洞"而非"拒绝"的证据。
+
+**最终结论**：内置 4G 只放行白名单服务（厂商云、百度等），对任意 IP:端口一律"握手可成、数据黑洞"；**Tailscale、chisel 以及任何自建隧道在 4G 上都不可用，重启客户端无效**。户外无 Wi-Fi 场景要远程接入，只有：给狗配**独立 4G CPE / 手机热点（普通 SIM）**，或让 Wi-Fi 覆盖作业区。
 
 ## 1.6 落地：看门狗 + 现成 DERP
 
@@ -97,7 +110,7 @@ chisel 走 WebSocket，不受 sshd forwarding 限制，且自带 SSH 层加密�
 - 已验证（Wi-Fi 上行）：SSH 经隧道可用、`vbot doctor` 42 能力、`vbot status` 正常；杀狗端 client 自动重连、
   杀 VPS server 自动重启后隧道恢复；狗端 `ssh-keyscan` 与隧道内指纹一致，Mac `known_hosts` 已 pin
   `[127.0.0.1]:26191`（不关主机密钥校验）。
-- 未验证：4G 上行下 chisel 的可用性与长连接保持（预期可行：VPS 为境内主机，4G 实测 26101/26143 等端口可达）。
+- **4G 上行已验证不可用**（见 1.5 第四次实验：443/80/26190 全部数据黑洞）；chisel 只在 Wi-Fi 上行可用。
 - 脚本：`tools/remote-access/vps_chisel_server.sh`（VPS 侧）、`tools/remote-access/dog_chisel_tunnel.sh`（狗侧）。
 
 ## 2. 厂商 4G 的真实边界
@@ -117,7 +130,7 @@ chisel 走 WebSocket，不受 sshd forwarding 限制，且自带 SSH 层加密�
 | 方案 | 机制 | 前提 | 评价 |
 | --- | --- | --- | --- |
 | A. 狗上跑 Tailscale | 用户态 `tailscaled --tun=userspace-networking`，无需 root/TUN | 能 SSH 上去一次；能下载 ~38 MB；能打开一次登录 URL 确认 | **仅 Wi-Fi 可用**：4G 是境内白名单，连不到境外控制面；tailnet 内直连约 10 ms |
-| B. 境内 VPS + chisel 反向隧道（**已落地**） | 狗主动 ws 到 VPS:26190，隧道出口 VPS `127.0.0.1:26191` → 狗 22 | 一台境内 VPS（用户已提供，防火墙放行 26101–26191）、chisel 二进制 | 兼容 4G 白名单（只连境内 VPS）；Mac 经 `ProxyJump` 接入；需维护 token 与自启 |
+| B. 境内 VPS + chisel 反向隧道（**已落地**） | 狗主动 ws 到 VPS:26190，隧道出口 VPS `127.0.0.1:26191` → 狗 22 | 一台境内 VPS（用户已提供，防火墙放行 26101–26191）、chisel 二进制 | **Wi-Fi 上行可用**；4G 上行被黑名单卡黑洞，不可用；Mac 经 `ProxyJump` 接入；需维护 token 与自启 |
 | C. 店内跳板机 | 狗与跳板机同 Wi-Fi，跳板机在 tailnet | 狗在店里且连 Wi-Fi | 零改动，仅应急；不覆盖 4G/户外 |
 
 ## 4. 执行计划（狗开机后）
@@ -141,7 +154,7 @@ chisel 走 WebSocket，不受 sshd forwarding 限制，且自带 SSH 层加密�
 
 ## 6. 未决问题
 
-1. 4G 单网下 chisel 隧道是否可用、能否长期保持（需用户再关一次 Wi-Fi 或带到户外）。
+1. 4G 单网下 chisel 已实测不可用（见 1.5）；如需户外远程，需独立 4G CPE/手机热点（普通 SIM），待用户决定是否配置。
 2. 整机重启后 `init.sh` 三块自启（tailscale / 看门狗 / chisel）是否都生效（需一次正常重启）。
 3. 4G 流量套餐额度与费用（App/厂商页面确认）。
 4. 设备 root/sudo 是否存在（EDU 权限更高，但脚本按无 root 设计，不依赖它）。

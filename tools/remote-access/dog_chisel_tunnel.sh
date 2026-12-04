@@ -17,6 +17,8 @@ set -euo pipefail
 APP="${CHISEL_HOME:-/userdata/vbot/apps/chisel}"
 VPS=""
 PORT=26190
+TUNNEL_PATH=/vbot-tunnel/
+DOMAIN=${VBOT_TUNNEL_DOMAIN:-api.wppjkw.online}
 REMOTE="127.0.0.1:26191"
 AUTH=""
 FPR=""
@@ -24,7 +26,7 @@ RUN=0
 INSTALL=0
 REMOVE=0
 STATUS=0
-INIT=/userdata/vbot/init.sh
+INIT="${VBOT_INIT:-/userdata/vbot/init.sh}"
 BEGIN='# BEGIN vbotkit-chisel autostart'
 END='# END vbotkit-chisel autostart'
 
@@ -36,6 +38,8 @@ while [ $# -gt 0 ]; do
     --remote) REMOTE="$2"; shift 2 ;;
     --auth) AUTH="$2"; shift 2 ;;
     --fingerprint) FPR="$2"; shift 2 ;;
+    --tunnel-domain) DOMAIN="$2"; shift 2 ;;
+    --tunnel-path) TUNNEL_PATH="$2"; shift 2 ;;
     --run) RUN=1; shift ;;
     --install) INSTALL=1; shift ;;
     --remove) REMOVE=1; shift ;;
@@ -76,7 +80,8 @@ chmod 700 "$APP" 2>/dev/null || true
 
 if [ "$RUN" = 1 ]; then
   [ -n "$AUTH" ] && [ -n "$FPR" ] || { echo "--run 需要 --auth 与 --fingerprint" >&2; exit 2; }
-  exec "$BIN" client --auth "$AUTH" --fingerprint "$FPR" "http://$VPS:$PORT" "R:$REMOTE:127.0.0.1:22"
+  exec "$BIN" client --auth "$AUTH" --fingerprint "$FPR" --keepalive 10s --tls-skip-verify \
+    "https://$VPS$TUNNEL_PATH" "R:$REMOTE:127.0.0.1:22"
 fi
 
 [ "$INSTALL" = 1 ] || { echo "预演：将写入 $APP/{start.sh,auth,fingerprint} 并安装 init.sh 自启块；确认后加 --install"; exit 0; }
@@ -85,30 +90,111 @@ fi
 chmod 600 "$APP/auth" "$APP/fingerprint" 2>/dev/null || true
 
 cat >"$APP/start.sh" <<EOF
-#!/bin/bash
+#!/bin/sh
+# chisel client supervisor (endpoint rotation with bounded retries).
+# Why bounded retries + rotation: chisel retries a single URL forever by default,
+# so a dead endpoint would never fall through to the next candidate.
 set -u
-APP=$APP
-exec 9>"\$APP/run/client.lock"
+DIR=\$(CDPATH= cd -- "\$(dirname -- "\$0")" && pwd)
+VPS=\${VBOT_TUNNEL_VPS:-$VPS}
+DOMAIN=\${VBOT_TUNNEL_DOMAIN:-$DOMAIN}
+PATH_WS=\${VBOT_TUNNEL_PATH:-$TUNNEL_PATH}
+LOG="\$DIR/logs/client.log"
+mkdir -p "\$DIR/logs" "\$DIR/run"
+exec 9>"\$DIR/run/client.lock"
 flock -n 9 || exit 0
-[ -f "\$APP/logs/client.log" ] && [ "\$(wc -c <"\$APP/logs/client.log")" -gt 524288 ] && mv "\$APP/logs/client.log" "\$APP/logs/client.log.1"
+log() { echo "\$(date -u +%Y-%m-%dT%H:%M:%SZ) \$*" >> "\$LOG"; }
+rotate() {
+    [ -f "\$LOG" ] && [ "\$(wc -c < "\$LOG")" -gt 524288 ] || return 0
+    [ -f "\$LOG.1" ] && rm -f "\$LOG.1"
+    mv "\$LOG" "\$LOG.1"
+}
+attempt=0
 while :; do
-  "\$APP/chisel" client --auth "\$(cat "\$APP/auth")" --fingerprint "\$(cat "\$APP/fingerprint")" \\
-    "http://$VPS:$PORT" "R:$REMOTE:127.0.0.1:22" >>"\$APP/logs/client.log" 2>&1
-  echo "\$(date -u +%FT%TZ) chisel exited rc=\$?; retry in 5s" >>"\$APP/logs/client.log"
-  sleep 5
+    rotate
+    attempt=\$((attempt + 1))
+    case \$((attempt % 3)) in
+        1) URL="https://\$VPS\$PATH_WS"; EXTRA="--tls-skip-verify" ;;
+        2) URL="http://\$DOMAIN\$PATH_WS"; EXTRA="" ;;
+        0) URL="http://\$VPS:$PORT"; EXTRA="" ;;
+    esac
+    log "starting (attempt \$attempt): \$URL"
+    # shellcheck disable=SC2086
+    "\$DIR/chisel" client --auth "\$(cat "\$DIR/auth")" --fingerprint "\$(cat "\$DIR/fingerprint")" \
+        --keepalive 10s --max-retry-count 2 --max-retry-interval 5s \$EXTRA "\$URL" \
+        "R:$REMOTE:127.0.0.1:22" >> "\$LOG" 2>&1
+    log "client exited rc=\$?"
+    sleep 4
 done
 EOF
-chmod +x "$APP/start.sh"
+cat >"$APP/netwatch.sh" <<EOF
+#!/bin/sh
+# Network watchdog for the pinned chisel reverse tunnel.
+#
+# Only restarts the client when the observed egress IP changes (or when it comes
+# back after an uplink where no IP was observable). A restricted uplink (e.g. the
+# vendor 4G SIM: whitelisted domains only, arbitrary IP:port blackholed) cannot be
+# fixed by restarts, so no periodic restarts happen.
+set -u
+APP=$APP
+INTERVAL=\${INTERVAL:-20}
+UNKNOWN_REPORT_S=\${UNKNOWN_REPORT_S:-300}
+LOG="\$APP/logs/netwatch.log"
+STATE="\$APP/run/egress.state"
+mkdir -p "\$APP/run" "\$APP/logs" 2>/dev/null || true
+say() { printf '%s %s\n' "\$(date -u +%Y-%m-%dT%H:%M:%SZ)" "\$*" >> "\$LOG" 2>/dev/null || true; }
+get_ip() {
+    curl -4 -s --max-time 6 https://myip.ipip.net 2>/dev/null \
+        | sed -n 's/^.*IP[：:][[:space:]]*\([0-9][0-9.]*\).*$/\1/p' | head -1
+}
+restart_client() {
+    pid=\$(pgrep -f "^\$APP/chisel client" 2>/dev/null | head -1)
+    if [ -n "\$pid" ]; then
+        say "restarting client (uplink change, pid=\$pid)"
+        kill "\$pid" 2>/dev/null
+    fi
+    if ! pgrep -f "^/bin/sh \$APP/start.sh" >/dev/null 2>&1; then
+        say "start.sh not running, restarting it"
+        ( cd "\$APP" && nohup /bin/sh "\$APP/start.sh" >/dev/null 2>&1 & ) </dev/null
+    fi
+}
+say "watchdog start (interval=\${INTERVAL}s)"
+unknown_since=0
+while :; do
+    ip=\$(get_ip 2>/dev/null || true)
+    last=""
+    [ -f "\$STATE" ] && last=\$(cat "\$STATE" 2>/dev/null || true)
+    if [ -z "\$ip" ]; then
+        now=\$(date +%s)
+        if [ "\$unknown_since" = 0 ]; then unknown_since=\$now; fi
+        if [ \$((now - unknown_since)) -ge "\$UNKNOWN_REPORT_S" ]; then
+            say "egress IP unknown for >\${UNKNOWN_REPORT_S}s (restricted uplink?) - waiting"
+            unknown_since=\$now
+        fi
+    else
+        if [ "\$ip" != "\$last" ]; then
+            if [ -n "\$last" ]; then say "egress IP changed: \${last} -> \${ip}"; else say "egress IP known again: \${ip}"; fi
+            printf '%s\n' "\$ip" > "\$STATE"
+            restart_client
+        fi
+        unknown_since=0
+    fi
+    sleep "\$INTERVAL"
+done
+EOF
+chmod +x "$APP/start.sh" "$APP/netwatch.sh"
 bash -n "$APP/start.sh"
+sh -n "$APP/netwatch.sh"
 
 if [ ! -f "$INIT" ]; then printf '#!/bin/sh\n' >"$INIT"; fi
 if ! grep -qF "$BEGIN" "$INIT"; then
   cp -p "$INIT" "$INIT.bak-$(date +%Y%m%d-%H%M%S)"
-  { echo "$BEGIN"; echo "nohup /bin/bash $APP/start.sh </dev/null >>$APP/logs/startup.log 2>&1 &"; echo "$END"; } >>"$INIT"
+  { echo "$BEGIN"; echo "nohup /bin/bash $APP/start.sh </dev/null >>$APP/logs/startup.log 2>&1 &"; echo "nohup /bin/sh $APP/netwatch.sh </dev/null >>$APP/logs/startup.log 2>&1 &"; echo "$END"; } >>"$INIT"
   sh -n "$INIT"
   echo "已安装自启块"
 else
   echo "自启块已存在，未重复追加"
 fi
 nohup /bin/bash "$APP/start.sh" </dev/null >>"$APP/logs/startup.log" 2>&1 &
+nohup /bin/sh "$APP/netwatch.sh" </dev/null >>"$APP/logs/startup.log" 2>&1 &
 echo "已启动；Mac 上验证：ssh -J <user>@$VPS -p ${REMOTE##*:} vbot@127.0.0.1"
